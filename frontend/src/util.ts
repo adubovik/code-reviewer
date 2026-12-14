@@ -1,0 +1,57 @@
+import type { Status } from './api'
+
+export const GLYPH: Record<Status, string> = { pending: '○', partial: '◐', reviewed: '✓', invalidated: '↻' }
+
+export function statusLabel(s: Status, read: boolean): string {
+  if (read) return { pending: 'Unread', partial: 'Partly read', reviewed: 'Read', invalidated: 'Changed since read' }[s]
+  return { pending: 'Pending', partial: 'Partly reviewed', reviewed: 'Reviewed', invalidated: 'Changed since review' }[s]
+}
+
+export const fmt = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString('en-US'))
+
+export function splitPath(p: string): [string, string] {
+  const i = p.lastIndexOf('/')
+  return i < 0 ? ['', p] : [p.slice(0, i + 1), p.slice(i + 1)]
+}
+
+export function ago(t: number | null | undefined): string {
+  if (!t) return ''
+  const s = Date.now() / 1000 - t
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  return `${Math.floor(s / 86400)}d ago`
+}
+
+const EXT: Record<string, string> = {
+  py: 'python', pyi: 'python', java: 'java', kt: 'kotlin', kts: 'kotlin', js: 'javascript', mjs: 'javascript',
+  jsx: 'javascript', ts: 'typescript', tsx: 'typescript', json: 'json', md: 'markdown', mdx: 'markdown',
+  yml: 'yaml', yaml: 'yaml', xml: 'xml', html: 'html', css: 'css', scss: 'scss', sh: 'shell', bash: 'shell',
+  go: 'go', rs: 'rust', rb: 'ruby', sql: 'sql', gradle: 'java', toml: 'ini', ini: 'ini', properties: 'ini',
+  c: 'c', h: 'c', cpp: 'cpp', hpp: 'cpp', cs: 'csharp', scala: 'scala', swift: 'swift', php: 'php',
+  dockerfile: 'dockerfile', http: 'http',
+}
+
+export function monacoLang(path: string): string {
+  const name = path.split('/').pop()!.toLowerCase()
+  if (name === 'dockerfile') return 'dockerfile'
+  if (name === 'makefile') return 'shell'
+  return EXT[name.split('.').pop() || ''] || 'plaintext'
+}
+
+/** Is the user typing in a real text field (not Monaco's read-only editor)? */
+export function typing(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null
+  if (!t) return false
+  if (t.closest('.monaco-editor')) return false // all editors are read-only
+  return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
+}
+
+export function fuzzy(q: string, text: string): number[] | null {
+  const ql = q.toLowerCase()
+  const tl = text.toLowerCase()
+  const idx: number[] = []
+  let j = 0
+  for (let i = 0; i < tl.length && j < ql.length; i++) if (tl[i] === ql[j]) { idx.push(i); j++ }
+  return j === ql.length ? idx : null
+}

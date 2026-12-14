@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    image: codereviewer
+    ports: ["${PORT:-8765}:8765"]
+    environment:
+      GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      - data:/data
+      # local repos: your home folder, read-only, at the same path so you can paste host paths
+      - ${HOME}:${HOME}:ro
+    restart: unless-stopped
+volumes:
+  data:

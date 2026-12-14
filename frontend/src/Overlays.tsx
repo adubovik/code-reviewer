@@ -1,0 +1,234 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api } from './api'
+import { Icon } from './icons'
+import { COMMANDS } from './keys'
+import { reveal, useStore, visibleFiles } from './store'
+import { GLYPH, ago, fuzzy, splitPath } from './util'
+
+function Highlight({ text, idx }: { text: string; idx: Set<number> }) {
+  return <>{[...text].map((ch, i) => (idx.has(i) ? <b key={i} className="hl">{ch}</b> : ch))}</>
+}
+
+export function QuickOpen() {
+  const st = useStore((s) => s.st)
+  const prefs = useStore((s) => s.prefs)
+  const [q, setQ] = useState('')
+  const [i, setI] = useState(0)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => { list.current?.children[i]?.scrollIntoView({ block: 'nearest' }) }, [i]) // keep the keyboard selection visible
+  const { set, setActive } = useStore.getState()
+  const visible = useMemo(() => new Set(visibleFiles(st, prefs).map((f) => f.path)), [st, prefs])
+  const cmd = q.startsWith('>')
+
+  const rows = useMemo(() => {
+    if (cmd) {
+      const qq = q.slice(1).trim()
+      return COMMANDS.filter((c) => !qq || fuzzy(qq, c.title)).slice(0, 50).map((c) => ({ key: c.id, cmd: c, idx: new Set(fuzzy(qq, c.title) || []) }))
+    }
+    const files = st?.files ?? []
+    if (!q) return files.slice(0, 50).map((f) => ({ key: f.path, f, idx: new Set<number>() }))
+    return files
+      .map((f) => ({ f, m: fuzzy(q, f.path) }))
+      .filter((x) => x.m)
+      // prefer matches in the file name, then compact matches
+      .map((x) => ({ ...x, score: (x.m![0] >= f0(x.f.path) ? 0 : 1000) + (x.m![x.m!.length - 1] - x.m![0]) }))
+      .sort((a, b) => a.score - b.score)
+      .slice(0, 50)
+      .map((x) => ({ key: x.f.path, f: x.f, idx: new Set(x.m!) }))
+  }, [q, st, cmd])
+
+  const choose = (k: number) => {
+    const r = rows[k]
+    if (!r) return
+    set({ modal: null })
+    if ('cmd' in r && r.cmd) { r.cmd.run(); return }
+    if ('f' in r && r.f) {
+      if (!visible.has(r.f.path)) reveal(r.f.path)
+      setActive(r.f.path, true)
+    }
+  }
+
+  return (
+    <div className="scrim top" onMouseDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
+      <div className="palette" role="dialog" aria-label="Go to file">
+        <div className="palette-input">
+          <Icon name="search" />
+          <input autoFocus value={q} placeholder="Go to file…  (type > for commands)" onChange={(e) => { setQ(e.target.value); setI(0) }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setI(Math.min(rows.length - 1, i + 1)) }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setI(Math.max(0, i - 1)) }
+              if (e.key === 'Enter') { e.preventDefault(); choose(i) }
+              if (e.key === 'Escape') set({ modal: null })
+            }} />
+        </div>
+        <div className="palette-rows" role="listbox" ref={list}>
+          {rows.map((r, k) => {
+            if ('cmd' in r && r.cmd) {
+              return (
+                <div key={r.key} role="option" aria-selected={k === i} className={`prow${k === i ? ' on' : ''}`} onMouseEnter={() => setI(k)} onMouseDown={() => choose(k)}>
+                  <span className="pname"><Highlight text={r.cmd.title} idx={r.idx} /></span>
+                  <span className="spacer" /><Keys keys={r.cmd.keys} />
+                </div>
+              )
+            }
+            const f = (r as { f: NonNullable<typeof st>['files'][number] }).f
+            const [dir, name] = splitPath(f.path)
+            const off = dir.length
+            return (
+              <div key={r.key} role="option" aria-selected={k === i} className={`prow${k === i ? ' on' : ''}`} onMouseEnter={() => setI(k)} onMouseDown={() => choose(k)}>
+                <span className={`glyph st-${f.status}`}>{GLYPH[f.status]}</span>
+                <span className={`dot cat-${f.category}`} />
+                <span className="pname"><Highlight text={name} idx={new Set([...r.idx].filter((x) => x >= off).map((x) => x - off))} /></span>
+                <span className="pdir">{'\u200E'}<Highlight text={dir} idx={r.idx} />{'\u200E'}</span>
+                <span className="spacer" />
+                {!visible.has(f.path) && <span className="tag">hidden</span>}
+                <span className="num"><span className="add">+{f.stat[0]}</span> <span className="del">−{f.stat[1]}</span></span>
+              </div>
+            )
+          })}
+          {!rows.length && <div className="prow muted">No matches</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const f0 = (p: string) => p.lastIndexOf('/') + 1
+
+export function CommentsDrawer() {
+  const st = useStore((s) => s.st)
+  const comments = useStore((s) => s.comments)
+  const { set, setActive, run, loadComments, toast } = useStore.getState()
+  const [summary, setSummary] = useState('')
+  const [event, setEvent] = useState('COMMENT')
+  const read = st?.session.kind === 'read'
+  const isPr = !!st?.session.pr
+  const drafts = comments.filter((c) => c.visibility === 'github' && c.state === 'draft')
+  const byFile = useMemo(() => {
+    const m = new Map<string, typeof comments>()
+    for (const c of comments) m.set(c.path, [...(m.get(c.path) || []), c])
+    return [...m.entries()]
+  }, [comments])
+
+  const publish = async () => {
+    if (!confirm(`Publish ${drafts.length} comment(s) to GitHub PR #${st?.session.pr} as one review?`)) return
+    const r = await run(api.publish(st!.session.id, summary, event))
+    if (r) {
+      toast(`Published ${r.published} comment(s)`, 'info', r.url ? { label: 'Open on GitHub', run: () => window.open(r.url) } : undefined)
+      setSummary('')
+      loadComments()
+    }
+  }
+
+  return (
+    <aside className="drawer" aria-label={read ? 'Notes' : 'Comments'}>
+      <div className="modal-head">
+        <b>{read ? 'Notes' : 'Comments'}</b>
+        <span className="muted">{comments.length}{isPr ? ` · ${drafts.length} draft${drafts.length === 1 ? '' : 's'}` : ''}</span>
+        <span className="spacer" />
+        <button className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={() => set({ drawer: false })}><Icon name="close" /></button>
+      </div>
+      <div className="drawer-body">
+        {!comments.length && <p className="muted pad">No comments yet. Click a line number in the editor (or press ⌥C) to add one.</p>}
+        {byFile.map(([path, cs]) => (
+          <div key={path} className="dfile">
+            <div className="dpath">{path}</div>
+            {cs.map((c) => (
+              <button key={c.id} className="dcard" onClick={() => { setActive(path, true) }}>
+                <div className="comment-meta">
+                  {c.line ? `L${c.line}` : 'file'} · <span className={`badge ${c.visibility}${c.state === 'published' ? ' published' : ''}`}>
+                    {c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'}</span> · {ago(c.created_at)}
+                </div>
+                <div className="comment-body">{c.body}</div>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+      {isPr && (
+        <div className="drawer-foot">
+          <textarea rows={2} placeholder="Review summary (optional)" value={summary} onChange={(e) => setSummary(e.target.value)} />
+          <div className="row">
+            <select value={event} onChange={(e) => setEvent(e.target.value)} aria-label="Review type">
+              <option value="COMMENT">Comment</option>
+              <option value="APPROVE">Approve</option>
+              <option value="REQUEST_CHANGES">Request changes</option>
+            </select>
+            <span className="spacer" />
+            <button className="btn primary" disabled={!drafts.length && event !== 'APPROVE' && !summary} onClick={publish}>
+              Publish {drafts.length} to GitHub
+            </button>
+          </div>
+          <p className="muted small">Private comments are never published.</p>
+        </div>
+      )}
+    </aside>
+  )
+}
+
+const HELP: [string, string[], [string, string][]][] = [
+  ['Navigate', ['open', 'nextFile', 'prevFile', 'nextHunk', 'prevHunk', 'sessions'], []],
+  ['Review', ['reviewFile', 'reviewHunk', 'quickwins', 'comment', 'comments'],
+    [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number']]],
+  ['Diff', ['inline', 'wrap', 'range'], []],
+  ['Graph & filters', ['view', 'attention', 'reviewed', 'catMain', 'catTest', 'catDocs', 'catOther', 'reflow', 'fit', 'focus'],
+    [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click']]],
+  ['App', ['refresh', 'theme', 'help'], []],
+]
+
+/** "⌥⇧F" / "Ctrl+Alt+F" → one keycap per key. */
+export function Keys({ keys }: { keys: string }) {
+  return <span className="keys">{keys.match(/Ctrl\+|Alt\+|Shift\+|[⌘⌥⇧]|.+$/g)!.map((k, i) => <kbd key={i}>{k.replace(/\+$/, '')}</kbd>)}</span>
+}
+
+export function Help() {
+  const set = useStore.getState().set
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
+      <div className="modal help" role="dialog" aria-label="Keyboard shortcuts">
+        <div className="modal-head"><b>Keyboard shortcuts</b><span className="spacer" />
+          <button className="icon-btn" aria-label="Close" onClick={() => set({ modal: null })}><Icon name="close" /></button></div>
+        <div className="help-grid">
+          {HELP.map(([title, ids, mouse]) => (
+            <section key={title}>
+              <h3>{title}</h3>
+              {ids.map((id) => COMMANDS.find((c) => c.id === id)!).map((c) => (
+                <div key={c.id} className="help-row"><span>{c.title}</span><Keys keys={c.keys} /></div>
+              ))}
+              {mouse.map(([what, how]) => <div key={what} className="help-row"><span>{what}</span><span className="muted">{how}</span></div>)}
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function Toasts() {
+  const toasts = useStore((s) => s.toasts)
+  return (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast ${t.kind}`}>
+          <span>{t.text}</span>
+          {t.action && <button className="btn ghost small" onClick={t.action.run}>{t.action.label}</button>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function useAutoRefresh() {
+  const sid = useStore((s) => s.sid)
+  useEffect(() => {
+    if (!sid) return
+    const tick = () => document.visibilityState === 'visible' && useStore.getState().refresh()
+    const t = setInterval(tick, 120_000)
+    const onFocus = () => {
+      const st = useStore.getState().st
+      if (st && Date.now() / 1000 - (st.session.fetched_at || 0) > 60) tick()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus) }
+  }, [sid])
+}

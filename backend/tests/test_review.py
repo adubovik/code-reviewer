@@ -1,0 +1,66 @@
+"""End-to-end check of review semantics on the fixture repo:  python -m tests.test_review"""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+tmp = Path(tempfile.mkdtemp())
+os.environ["DATA_DIR"] = str(tmp / "data")
+
+from app import main, service  # noqa: E402
+from tests.fixture import make  # noqa: E402
+
+repo = make(tmp / "repo")
+sid = main.create_session(main.NewSession(kind="review", source=str(repo), base="main", head="feature"))["id"]
+st = service.state(sid)
+files = {f["path"]: f for f in st["files"]}
+assert set(files) >= {"app/users.py", "app/a.py", "tests/test_users.py"}, files
+assert files["tests/test_users.py"]["category"] == "test" and files["README.md"]["category"] == "docs"
+cyc = {(e["from"], e["to"]) for e in st["edges"] if e["cycle"]}
+assert cyc == {("app/a.py", "app/b.py"), ("app/b.py", "app/a.py")}, cyc
+assert ("app/users.py", "app/api.py") in {(e["from"], e["to"]) for e in st["edges"]}
+
+groups = {(g["kind"], g["key"]): g for g in service.quick_win_groups(sid)}
+assert {("rename", "fetch_user→load_user"), ("comments", "comments"), ("imports", "imports"),
+        ("whitespace", "whitespace")} <= set(groups), set(groups)
+assert len({i["path"] for i in groups[("rename", "fetch_user→load_user")]["items"]}) == 3
+
+# review a whole group -> those files become reviewed; one revision each
+items = groups[("rename", "fetch_user→load_user")]["items"]
+service.review_hunks(sid, [{**i, "action": "review", "hunks": [i["hunk"]]} for i in items])
+st = {f["path"]: f for f in service.state(sid)["files"]}
+assert st["app/users.py"]["status"] == "reviewed" and st["app/users.py"]["revs"] == 1, st["app/users.py"]
+
+# chunk review on b.py (2 hunks): partial, then reviewed, still a single revision
+d = service.file_detail(sid, "app/b.py")
+hs = service.hunks(d["contents"][d["anchor_hash"]], d["contents"][d["head_hash"]])
+assert len(hs) >= 2, hs
+mk = lambda hk, action="review": [{"path": "app/b.py", "action": action, "anchor_hash": d["anchor_hash"],
+                                    "head_hash": d["head_hash"], "hunks": [list(hk)]}]
+service.review_hunks(sid, mk(hs[0]))
+assert service.state(sid)["files"][[f["path"] for f in service.state(sid)["files"]].index("app/b.py")]["status"] == "partial"
+for hk in hs[1:]:
+    service.review_hunks(sid, mk(hk))
+b = lambda: next(f for f in service.state(sid)["files"] if f["path"] == "app/b.py")
+assert b()["status"] == "reviewed" and b()["revs"] == 1, b()
+service.review_hunks(sid, mk(hs[0], "unreview"))
+assert b()["status"] == "partial" and b()["revs"] == 1, b()
+for hk in hs[1:]:
+    service.review_hunks(sid, mk(hk, "unreview"))
+assert b()["status"] == "pending" and b()["revs"] == 0, b()
+
+# second round: a new commit touching users.py invalidates it; diff anchors at R1
+service.review_files(sid, ["app/b.py"])
+subprocess.run(["git", "-C", str(repo), "checkout", "-q", "feature"], check=True)
+(repo / "app/users.py").write_text('def load_user(uid):\n    """Fetch a user."""\n    return {"id": uid, "v": 2}\n')
+subprocess.run(["git", "-C", str(repo), "commit", "-qam", "v2"], check=True)
+st = {f["path"]: f for f in service.state(sid)["files"]}
+assert st["app/users.py"]["status"] == "invalidated" and st["app/users.py"]["stat"] == (1, 1), st["app/users.py"]
+assert st["app/b.py"]["status"] == "reviewed"
+d = service.file_detail(sid, "app/users.py")
+assert d["default"][0].startswith("rev") and [p["kind"] for p in d["points"]][-1] == "commit", d["points"]
+service.review_files(sid, ["app/users.py"])
+assert next(f for f in service.state(sid)["files"] if f["path"] == "app/users.py")["revs"] == 2
+service.unreview_files(sid, ["app/users.py"])
+assert next(f for f in service.state(sid)["files"] if f["path"] == "app/users.py")["status"] == "invalidated"
+print("ok")
