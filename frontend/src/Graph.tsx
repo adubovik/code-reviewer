@@ -7,7 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileInfo, Status } from './api'
 import { graphInfo } from './derive'
 import { Icon } from './icons'
-import { layout, NH, NW, type Band, type Pos } from './layout'
+import { cablePath, layout, NH, NW, type Band, type Pos } from './layout'
 import { changeKind, useStore, visibleFiles } from './store'
 import { GLYPH, fmt, plural, splitPath, statusLabel } from './util'
 
@@ -75,6 +75,10 @@ function ClusterBands({ bands, posRef }: { bands: Band[]; posRef: { current: Map
   )
 }
 
+function CableEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd }: EdgeProps) {
+  return <BaseEdge path={cablePath(sourceX, sourceY, targetX, targetY)} style={style} markerEnd={markerEnd} />
+}
+
 /** Forward edges. The stock bezier pulls its handles out by only half the horizontal gap, so an edge from far above
  *  into the next column falls almost vertically and turns horizontal under the arrowhead, which then looks bent
  *  off the shaft. Pulling the handles out by up to half the vertical drop gives every edge a visible horizontal
@@ -103,7 +107,7 @@ function freeLane(a: Pos, b: Pos, all: Iterable<Pos>): number {
 }
 
 const nodeTypes = { file: FileBox }
-const edgeTypes = { back: BackEdge, fwd: FwdEdge }
+const edgeTypes = { back: BackEdge, fwd: FwdEdge, cable: CableEdge }
 const ARIA = { 'node.a11yDescription.default': 'Click to open the file', 'node.a11yDescription.keyboardDisabled': 'Click to open the file' }
 const MINI: Record<Status, string> = { pending: 'var(--st-pending)', partial: 'var(--st-reviewed)', reviewed: 'var(--st-reviewed)', invalidated: 'var(--st-invalid)' }
 
@@ -147,6 +151,7 @@ export function Graph() {
 function FlowGraph() {
   const { st, visible, posRef, bandsRef } = useLayout()
   const showBands = useStore((s) => s.prefs.bands)
+  const cables = useStore((s) => s.prefs.cables)
   const active = useStore((s) => s.active)
   const fitTick = useStore((s) => s.fitTick)
   const focusTick = useStore((s) => s.focusTick)
@@ -204,7 +209,7 @@ function FlowGraph() {
   const edges: RFEdge[] = useMemo(() => {
     if (!st) return []
     const shown = new Set(visible.map((f) => f.path))
-    return st.edges.filter((e) => shown.has(e.from) && shown.has(e.to)).map((e) => {
+    const out = st.edges.filter((e) => shown.has(e.from) && shown.has(e.to)).map((e) => {
       const kind = !focus ? null : e.to === focus ? 'dep' : e.from === focus ? 'user' : 'dim'
       const color = e.cycle ? 'var(--edge-cycle)' : kind === 'dep' ? 'var(--edge-dep)' : kind === 'user' ? 'var(--edge-user)' : 'var(--edge)'
       const a = posRef.current.get(e.from)
@@ -213,12 +218,14 @@ function FlowGraph() {
       const back = !!a && !!b && a.x >= b.x
       return {
         id: `${e.from}>${e.to}`, source: e.from, target: e.to, selectable: false,
-        type: back ? 'back' : 'fwd', data: back ? { lane: freeLane(a, b, posRef.current.values()) } : undefined,
+        type: back ? 'back' : cables ? 'cable' : 'fwd', on, data: back ? { lane: freeLane(a, b, posRef.current.values()) } : undefined,
         style: { stroke: color, strokeWidth: on || e.cycle ? 1.75 : 1, strokeDasharray: e.cycle ? '4 3' : undefined, opacity: kind === 'dim' ? 0.18 : 1 },
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
       }
     })
-  }, [st, visible, focus, posRef, order]) // eslint-disable-line react-hooks/exhaustive-deps
+    // the open/hovered file's edges last, so they're drawn over the shared cables they run along
+    return [...out.filter((e) => !e.on), ...out.filter((e) => e.on)].map(({ on: _, ...e }) => e)
+  }, [st, visible, focus, posRef, order, cables]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = (readable = false) => {
     // Fit the dependency graph itself; the grid of unconnected files (configs, templates…) stays reachable by scrolling.

@@ -9,6 +9,7 @@ interface UiPrefs {
   hiddenChanges: string[]; attention: boolean; pathFilter: string; view: 'graph' | 'list'
   spread: number             // graph spread: 0 packed … 0.5 one band per cluster … 3 bands far apart
   bands: boolean             // experimental: draw the cluster bands
+  cables: boolean            // route edges as bundled cables (else one curve per edge)
 }
 
 interface Store {
@@ -48,7 +49,7 @@ interface Store {
 }
 
 const DEFAULT_PREFS: UiPrefs = {
-  hiddenCats: [], showReviewed: true, hiddenPaths: [], split: 0.42, hiddenChanges: [], attention: false, pathFilter: '', view: 'graph', spread: 0.5, bands: false,
+  hiddenCats: [], showReviewed: true, hiddenPaths: [], split: 0.42, hiddenChanges: [], attention: false, pathFilter: '', view: 'graph', spread: 0.5, bands: false, cables: true,
 }
 
 function readPrefs(sid: number): UiPrefs {

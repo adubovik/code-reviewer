@@ -5,7 +5,7 @@ export const NH = 44
 const GAP = 10
 const STEP = NH + GAP
 const BALANCE = 0.15 // column-height weight: a file moves into a column ~7 shorter for one extra column of arrow length
-const COL_GAP = 48   // between columns: 3 background grid divisions (16px)
+export const COL_GAP = 48 // between columns: 3 background grid divisions (16px)
 const FAULT = 64     // extra gap between clusters per unit of spread
 
 /** Clusters of files that import each other more than chance (one Louvain pass: each file moves to the neighbouring
@@ -41,6 +41,19 @@ export function clusters(paths: string[], edges: Edge[]): Map<string, number> {
 }
 
 export type Pos = { x: number; y: number }
+
+/** Cable routing ("bundled" edges): leave the source horizontally, run vertically in the middle of the gap before the
+ *  target's column — a lane shared by every edge headed into that column, so they merge into one cable — and branch
+ *  off horizontally into the target. Corners are rounded; the arrival is always horizontal, so the arrowhead sits on
+ *  the shaft. */
+export function cablePath(sx: number, sy: number, tx: number, ty: number, r = 8): string {
+  const gx = tx - COL_GAP / 2
+  const dy = ty - sy
+  if (Math.abs(dy) < 1) return `M ${sx},${sy} H ${tx}`
+  const k = Math.min(r, Math.abs(dy) / 2) * Math.sign(dy)
+  const kx = Math.abs(k)
+  return `M ${sx},${sy} H ${gx - kx} Q ${gx},${sy} ${gx},${sy + k} V ${ty - k} Q ${gx},${ty} ${gx + kx},${ty} H ${tx}`
+}
 /** A cluster's horizontal band (graph coordinates), drawn behind its files once the spread separates them. */
 export type Band = { top: number; bottom: number; label: string }
 

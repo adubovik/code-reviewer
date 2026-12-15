@@ -1,6 +1,6 @@
 // node --experimental-strip-types checks/layout.check.ts
 import assert from 'node:assert/strict'
-import { clusters, layout, NH, NW } from '../src/layout.ts'
+import { cablePath, clusters, layout, NH, NW } from '../src/layout.ts'
 
 // two independent groups of 4 (a* and b*) used by one shared util: two clusters, split by a fault line
 // (clusters of ≤ 3 files are folded into a neighbour, so the groups need 4)
@@ -22,4 +22,9 @@ const split = (spread: number) => {
   return Math.abs(pos.get('a3')!.y - pos.get('b3')!.y)
 }
 assert.ok(split(3) > split(0) + 100, 'spread must open the gap between clusters')
+// cables: horizontal out, vertical in the gap before the target's column, horizontal into the target
+const path = cablePath(0, 0, 268, 200)
+assert.ok(path.startsWith('M 0,0 H ') && path.endsWith('H 268'), path)
+assert.ok(path.includes(`V ${200 - 8}`) && path.includes(`${268 - 24},`), 'drops in the middle of the gap')
+assert.equal(cablePath(0, 50, 268, 50), 'M 0,50 H 268')
 console.log('ok')

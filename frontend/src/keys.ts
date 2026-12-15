@@ -65,6 +65,7 @@ export const COMMANDS: Cmd[] = [
   cmd('refresh', 'Check for new commits', 'R', { code: 'KeyR', alt: true, shift: true }, () => S().refresh()),
   cmd('theme', 'Toggle light / dark theme', 'T', { code: 'KeyT', alt: true, shift: true, global: true }, toggleTheme),
   cmd('sessions', 'All sessions', 'S', { code: 'KeyS', alt: true }, () => { location.hash = '#/' }),
+  cmd('cables', 'Bundle edges into cables / one curve per edge', '', { code: '' }, () => S().setPrefs({ cables: !S().prefs.cables })),
   cmd('bands', 'Experimental: Show / hide cluster bands', '', { code: '' }, () => S().setPrefs({ bands: !S().prefs.bands })),
   cmd('help', 'Keyboard shortcuts', '?', { code: 'Slash', shift: true }, () => S().set({ modal: S().modal === 'help' ? null : 'help' })),
 ]
