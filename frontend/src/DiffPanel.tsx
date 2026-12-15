@@ -237,6 +237,13 @@ export function DiffPanel() {
   const onDiffMount = (editor: M.editor.IStandaloneDiffEditor, monaco: Monaco) => {
     modRef.current = editor.getModifiedEditor()
     origRef.current = editor.getOriginalEditor()
+    // Monaco 0.58 sets wordWrapOverride2 'off' on the left editor while it's hidden (inline view, incl. the moment
+    // useInlineViewWhenSpaceIsLimited kicks in during mount) and never clears it, so the left pane stopped wrapping
+    const orig = editor.getOriginalEditor()
+    orig.onDidLayoutChange((l) => {
+      const want = l.contentWidth > 0 ? 'inherit' : 'off' // hidden: just its gutter is laid out
+      if (orig.getRawOptions().wordWrapOverride2 !== want) orig.updateOptions({ wordWrapOverride2: want })
+    })
     zoneIds.current = { mod: [], orig: [] }
     decoIds.current = null
     editor.onDidUpdateDiff(() => { setChanges((editor.getLineChanges() || []).map(toHunk)); setReady(true) })
