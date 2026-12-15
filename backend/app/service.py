@@ -112,15 +112,17 @@ def resolve(s: dict) -> tuple[str, str | None]:
     return head, git.merge_base(repo, base, head)
 
 
-def load(sid: int, only: str | None = None) -> Ctx:
+def load(sid: int, only: set[str] | None = None) -> Ctx:
+    """The session's files with their contents and revisions; `only` = just these paths (review actions touch a few
+    files, so they shouldn't read every blob of the PR)."""
     s = get_session(sid)
     head, base = resolve(s)
     ctx = Ctx(s, head, base)
     repo = s["repo_path"]
     if base:
         entries = git.changed_files(repo, base, head)
-        if only:
-            entries = [e for e in entries if e[2] == only]
+        if only is not None:
+            entries = [e for e in entries if e[2] in only]
         specs = [f"{base}:{o}" for _, o, _ in entries] + [f"{head}:{n}" for _, _, n in entries]
         shas = git.blob_shas_at(repo, specs)
         texts = git.read_blobs(repo, [v for v in shas.values() if v])
@@ -129,8 +131,8 @@ def load(sid: int, only: str | None = None) -> Ctx:
             ctx.files[new] = FileState(new, old, st, texts.get(b) if b else "", texts.get(hd) if hd else "")
     else:
         tree = git.ls_tree(repo, head)
-        if only:
-            tree = {only: tree[only]} if only in tree else {}
+        if only is not None:
+            tree = {p: tree[p] for p in only if p in tree}
         texts = git.read_blobs(repo, list(tree.values()))
         for p, sha in tree.items():
             ctx.files[p] = FileState(p, p, "A", "", texts.get(sha))
@@ -227,7 +229,7 @@ def public_session(s: dict) -> dict:
 
 
 def file_detail(sid: int, path: str) -> dict:
-    ctx = load(sid, only=path)
+    ctx = load(sid, only={path})
     f = ctx.files.get(path)
     if not f:
         raise git.GitError(f"{path} is not part of this session")
@@ -293,13 +295,13 @@ def _save(c, sid: int, f: FileState, content: str) -> None:
 
 def snapshot(sid: int, paths: list[str]) -> list[dict]:
     """Each file's review state this round (blob hash, None = not reviewed), for undo."""
-    ctx = load(sid)
+    ctx = load(sid, only=set(paths))
     return [{"path": p, "hash": h(f.cur.content) if f and f.cur else None} for p in paths for f in [ctx.files.get(p)]]
 
 
 def restore_files(sid: int, items: list[dict]) -> None:
     """Undo: put each file back to a `snapshot()` taken before a review action."""
-    ctx = load(sid)
+    ctx = load(sid, only={it["path"] for it in items})
     with db() as c:
         for it in items:
             f = ctx.files.get(it["path"])
@@ -329,7 +331,7 @@ def match_hunks(want: list, have: list) -> list:
 
 
 def review_files(sid: int, paths: list[str]) -> None:
-    ctx = load(sid)
+    ctx = load(sid, only=set(paths))
     with db() as c:
         for p in paths:
             f = ctx.files.get(p)
@@ -347,7 +349,7 @@ def unreview_files(sid: int, paths: list[str]) -> None:
 def review_hunks(sid: int, items: list[dict]) -> None:
     """items: [{path, action: review|unreview, anchor_hash, head_hash, hunks: [[os, oe, ms, me], ...]}]
     Hunks are in anchor -> head coordinates (0-based, end-exclusive line ranges)."""
-    ctx = load(sid)
+    ctx = load(sid, only={it["path"] for it in items})
     with db() as c:
         for it in items:
             f = ctx.files.get(it["path"])

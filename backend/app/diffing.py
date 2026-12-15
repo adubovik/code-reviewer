@@ -26,9 +26,21 @@ def lines(text: str) -> list[str]:
     return out
 
 
+_hunks: dict[tuple[str, str], tuple[Hunk, ...]] = {}  # (h(a), h(b)) -> hunks
+
+
 def hunks(a: str, b: str) -> list[Hunk]:
+    """Memoised by content: /state diffs every file on every call, but a review action changes one file."""
     if a == b:
         return []
+    # ponytail: unbounded, but entries are a few tuples per distinct (old, new) pair; an LRU if it ever matters
+    k = (h(a), h(b))
+    if k not in _hunks:
+        _hunks[k] = tuple(_diff(a, b))
+    return list(_hunks[k])
+
+
+def _diff(a: str, b: str) -> list[Hunk]:
     sm = difflib.SequenceMatcher(None, lines(a), lines(b), autojunk=False)
     res: list[Hunk] = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
@@ -118,6 +130,8 @@ if __name__ == "__main__":
     b = "x = bar(1)\n# hello world\ny = 2\nimport os, sys\n"
     hs = hunks(a, b)
     assert hs == [(0, 4, 0, 4)] or len(hs) >= 1
+    hs.append((9, 9, 9, 9))
+    assert hunks(a, b) == hs[:-1], "the memoised hunks are a fresh list each call"
     assert take_hunks(a, b, [((os, oe), (ms, me)) for os, oe, ms, me in hs]) == b
     assert stat("a\nb\n", "a\nc\nd\n") == (2, 1)
     qa = "def f(foo):\n    return foo\n\n\n# note\nz = 1\n"
