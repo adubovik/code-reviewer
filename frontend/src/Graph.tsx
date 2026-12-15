@@ -7,7 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileInfo, Status } from './api'
 import { graphInfo } from './derive'
 import { Icon } from './icons'
-import { cablePath, layout, NH, NW, type Band, type Pos } from './layout'
+import { cablePath, curvePath, layout, NH, NW, type Band, type Pos } from './layout'
 import { changeKind, useStore, visibleFiles } from './store'
 import { GLYPH, fmt, plural, splitPath, statusLabel } from './util'
 
@@ -84,8 +84,7 @@ function CableEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd }: Edg
  *  off the shaft. Pulling the handles out by up to half the vertical drop gives every edge a visible horizontal
  *  run into the head. */
 function FwdEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd }: EdgeProps) {
-  const off = Math.max((targetX - sourceX) / 2, Math.min(Math.abs(targetY - sourceY) / 2, 120))
-  return <BaseEdge path={`M ${sourceX},${sourceY} C ${sourceX + off},${sourceY} ${targetX - off},${targetY} ${targetX},${targetY}`} style={style} markerEnd={markerEnd} />
+  return <BaseEdge path={curvePath(sourceX, sourceY, targetX, targetY)} style={style} markerEnd={markerEnd} />
 }
 
 /** Cycle edges point right-to-left; arc them through a free lane above or below every box they span (`data.lane`). */

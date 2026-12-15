@@ -22,9 +22,9 @@ const split = (spread: number) => {
   return Math.abs(pos.get('a3')!.y - pos.get('b3')!.y)
 }
 assert.ok(split(3) > split(0) + 100, 'spread must open the gap between clusters')
-// cables: horizontal out, vertical in the gap before the target's column, horizontal into the target
+// cables: a smooth sweep into the lane in the middle of the gap before the target, a straight stub into the target
 const path = cablePath(0, 0, 268, 200)
-assert.ok(path.startsWith('M 0,0 H ') && path.endsWith('H 268'), path)
-assert.ok(path.includes(`V ${200 - 8}`) && path.includes(`${268 - 24},`), 'drops in the middle of the gap')
-assert.equal(cablePath(0, 50, 268, 50), 'M 0,50 H 268')
+assert.ok(path.startsWith('M 0,0 C ') && path.endsWith('H 268'), path)
+assert.ok(path.includes(`V ${200 - 10}`) && path.includes(`${268 - 24},`), 'rides the lane in the middle of the gap')
+assert.ok(!cablePath(0, 50, 268, 55).includes(' V '), 'a nearly level edge skips the lane')
 console.log('ok')

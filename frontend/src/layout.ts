@@ -42,17 +42,29 @@ export function clusters(paths: string[], edges: Edge[]): Map<string, number> {
 
 export type Pos = { x: number; y: number }
 
-/** Cable routing ("bundled" edges): leave the source horizontally, run vertically in the middle of the gap before the
- *  target's column — a lane shared by every edge headed into that column, so they merge into one cable — and branch
- *  off horizontally into the target. Corners are rounded; the arrival is always horizontal, so the arrowhead sits on
- *  the shaft. */
-export function cablePath(sx: number, sy: number, tx: number, ty: number, r = 8): string {
+/** One smooth curve, its handles pulled out by up to half the vertical drop so it runs into the arrowhead level. */
+export function curvePath(sx: number, sy: number, tx: number, ty: number): string {
+  const off = Math.max((tx - sx) / 2, Math.min(Math.abs(ty - sy) / 2, 120))
+  return `M ${sx},${sy} C ${sx + off},${sy} ${tx - off},${ty} ${tx},${ty}`
+}
+
+const ARC = 0.5523 // cubic handle length for a quarter circle/ellipse
+
+/** Cable routing ("bundled" edges). Every edge headed into a column shares one vertical lane in the middle of the gap
+ *  before it: an edge sweeps out of its source in a quarter-ellipse that meets the lane tangentially (so edges merge
+ *  into the cable without corners), rides the lane, and peels off into its target with a small quarter circle and a
+ *  short straight stub, so the arrowhead sits on the shaft. Nearly level edges skip the lane. */
+export function cablePath(sx: number, sy: number, tx: number, ty: number): string {
+  const R = 10 // the peel-off radius; the rest of the half-gap is the stub under the arrowhead
   const gx = tx - COL_GAP / 2
+  const dx = gx - sx
   const dy = ty - sy
-  if (Math.abs(dy) < 1) return `M ${sx},${sy} H ${tx}`
-  const k = Math.min(r, Math.abs(dy) / 2) * Math.sign(dy)
-  const kx = Math.abs(k)
-  return `M ${sx},${sy} H ${gx - kx} Q ${gx},${sy} ${gx},${sy + k} V ${ty - k} Q ${gx},${ty} ${gx + kx},${ty} H ${tx}`
+  const s = Math.sign(dy)
+  if (Math.abs(dy) < 3 * R || dx < 1) return curvePath(sx, sy, tx, ty)
+  const h = Math.min(Math.abs(dy) - R, Math.max(dx, 3 * R)) // height of the sweep into the lane
+  const jy = sy + s * h
+  return `M ${sx},${sy} C ${sx + ARC * dx},${sy} ${gx},${jy - s * ARC * h} ${gx},${jy} V ${ty - s * R} ` +
+    `C ${gx},${ty - s * R * (1 - ARC)} ${gx + R * (1 - ARC)},${ty} ${gx + R},${ty} H ${tx}`
 }
 /** A cluster's horizontal band (graph coordinates), drawn behind its files once the spread separates them. */
 export type Band = { top: number; bottom: number; label: string }
