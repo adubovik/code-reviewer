@@ -1,7 +1,7 @@
 :root, [data-theme=dark] {
   --bg-app:#181818; --bg-canvas:#1e1e1e; --bg-raised:#252526; --bg-overlay:#2d2d30;
-  --graph-bg:#191919; --node-fill:#2c2c2f; --node-shadow:0 1px 2px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.35);
-  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.2 -0.35'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); --grain-opacity:.09;
+  --graph-bg:#191919; --node-fill:#2c2c2f; --node-shadow:0 1px 2px rgba(0,0,0,.6);
+  --grain:url("/grain-dark.png"); --grain-opacity:.09;
   --bg-hover:#2a2d2e; --bg-active:#37373d; --bg-input:#313131; --scrim:rgba(0,0,0,.55);
   --border:#333333; --border-strong:#3c3c3c;
   --fg-1:#e6e6e6; --fg-2:#b3b3b3; --fg-3:#a3a3a3; --fg-disabled:#5a5a5a; --fg-on-accent:#fff;
@@ -15,8 +15,8 @@
 }
 [data-theme=light] {
   --bg-app:#f3f3f3; --bg-canvas:#ffffff; --bg-raised:#ffffff; --bg-overlay:#ffffff;
-  --graph-bg:#f3f4f6; --node-fill:#ffffff; --node-shadow:0 1px 2px rgba(16,24,40,.10), 0 2px 8px rgba(16,24,40,.08);
-  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.2 -0.35'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); --grain-opacity:.07;
+  --graph-bg:#f3f4f6; --node-fill:#ffffff; --node-shadow:0 1px 2px rgba(16,24,40,.14);
+  --grain:url("/grain-light.png"); --grain-opacity:.07;
   --bg-hover:#e8e8e8; --bg-active:#e4e6f1; --bg-input:#ffffff; --scrim:rgba(0,0,0,.25);
   --border:#e5e5e5; --border-strong:#cecece;
   --fg-1:#1f1f1f; --fg-2:#4d4d4d; --fg-3:#61666d; --fg-disabled:#a0a0a0; --fg-on-accent:#fff;
@@ -166,8 +166,9 @@ textarea { width: 100%; resize: vertical; }
 /* matte boxes: a dense fill mutes the edges behind them and a grain layer breaks them up (a backdrop blur did
    this better but took panning from 17 to 83 ms a frame with ~300 boxes on screen) */
 .node { --node-bg: color-mix(in srgb, var(--node-fill) 86%, transparent); box-shadow: var(--node-shadow); width: 220px; height: 44px; border-radius: var(--r-2); background: var(--node-bg); border: 1px solid var(--border-strong); position: relative; padding: 4px 8px 0 11px; cursor: pointer; overflow: hidden; transition: none; }
-/* matte: a film-grain layer over the fill (white specks in dark, dark specks in light) */
-.node::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--grain); opacity: var(--grain-opacity); }
+/* matte: a film-grain layer over the fill (white specks in dark, dark specks in light). A pre-rendered PNG tile and a
+   single 2px shadow: an SVG turbulence filter and an 8px blur re-rasterised on every zoom step (18 fps zooming). */
+.node::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--grain) 0 0 / 96px 96px; opacity: var(--grain-opacity); }
 .node:hover { --node-bg: color-mix(in srgb, var(--bg-hover) 80%, transparent); }
 .node .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--st-pending); display: flex; align-items: flex-end; }
 .node .stripe i { display: block; width: 100%; background: var(--st-reviewed); }

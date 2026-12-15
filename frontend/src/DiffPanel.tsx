@@ -317,7 +317,8 @@ export function DiffPanel() {
   }), [plainOpts, sideBySide, unfold])
 
   if (!active) return <EmptyDiff />
-  if (!d || !range || !from || !to) return <div className="diff-panel"><div className="diff-empty">Loading…</div></div>
+  // never mount the editor on the previous file's detail: Monaco would fold the old text, then get the new one in place
+  if (!d || d.path !== active || !range || !from || !to) return <div className="diff-panel"><div className="diff-empty">Loading…</div></div>
 
   const status = info?.status ?? d.status
   const [dir, name] = splitPath(active)
@@ -415,7 +416,7 @@ export function DiffPanel() {
           <Editor key={`p:${active}`} value={modified} language={lang} theme={theme === 'light' ? 'cr-light' : 'cr-dark'}
             options={plainOpts} onMount={onPlainMount} />
         ) : (
-          <DiffEditor key={`d:${active}:${range[0]}:${range[1]}`} /* a new range = fresh models, so Monaco re-folds */ original={original} modified={modified} language={lang}
+          <DiffEditor key={`d:${d.path}:${range[0]}:${range[1]}`} /* a new range = fresh models, so Monaco re-folds */ original={original} modified={modified} language={lang}
             theme={theme === 'light' ? 'cr-light' : 'cr-dark'} onMount={onDiffMount} options={diffOpts} />
         )}
       </div>
