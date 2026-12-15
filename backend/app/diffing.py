@@ -66,6 +66,8 @@ def classify(old_code: list[str], new_code: list[str], is_import) -> tuple[str, 
         return None  # caller distinguishes whitespace vs comments
     changed = [l for l in old_code + new_code if l.strip()]
     only_imports = bool(changed) and all(is_import(l) for l in changed)
+    if only_imports:
+        return ("imports", "imports")  # a swapped import is an import change, not a rename
     ot, nt = IDENT.findall(old_raw), IDENT.findall(new_raw)
     if len(ot) != len(nt) or not ot:
         return ("imports", "imports") if only_imports else None

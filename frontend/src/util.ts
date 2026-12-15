@@ -7,6 +7,8 @@ export function statusLabel(s: Status, read: boolean): string {
   return { pending: 'Pending', partial: 'Partly reviewed', reviewed: 'Reviewed', invalidated: 'Changed since review' }[s]
 }
 
+export const plural = (n: number, word: string) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`
+
 export const fmt = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(1)}k` : n.toLocaleString('en-US'))
 
 export function splitPath(p: string): [string, string] {

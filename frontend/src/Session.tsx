@@ -8,7 +8,7 @@ import { COMMANDS, toggleTheme, useTheme } from './keys'
 import { CommentsDrawer, Help, QuickOpen, Toasts, useAutoRefresh } from './Overlays'
 import { QuickWins } from './QuickWins'
 import { changeKind, useStore } from './store'
-import { fmt } from './util'
+import { plural } from './util'
 
 const CATS: { id: Category; label: string }[] = [
   { id: 'main', label: 'Source' }, { id: 'test', label: 'Tests' }, { id: 'docs', label: 'Docs' }, { id: 'other', label: 'Other' },
@@ -121,7 +121,7 @@ function Toolbar() {
       </button>
       <span className="divider" />
       {(!read || qwHint) && (
-        <button className="btn ghost" disabled={!qwHint} title={`Quick wins: renames, comment-only and formatting changes (${keyOf('quickwins')})`} onClick={() => set({ modal: 'quickwins' })}>
+        <button className="btn ghost" disabled={!qwHint} title={qwHint ? `Quick wins: renames, comment-only and formatting changes (${keyOf('quickwins')})` : 'No quick wins left'} onClick={() => set({ modal: 'quickwins' })}>
           <Icon name="sparkle" size={14} />Quick wins
         </button>
       )}
@@ -191,7 +191,7 @@ function FilterBar() {
             title={`${c.label}: ${v.n} file${v.n === 1 ? '' : 's'} — click to show/hide, Alt+click to show only these`}
             onClick={(e) => (e.altKey ? solo(c.id) : setPrefs({ hiddenCats: toggle(prefs.hiddenCats, c.id) }))}>
             <span className={`dot cat-${c.id}`} />{c.label}
-            {read ? <span className="num">{fmt(v.lines)} lines</span>
+            {read ? <span className="num">{plural(v.lines, 'line')}</span>
               : <span className="num"><Delta a={v.a} r={v.r} /></span>}
           </button>
         )

@@ -9,7 +9,7 @@ import { graphInfo } from './derive'
 import { Icon } from './icons'
 import { layout, NH, NW, type Pos } from './layout'
 import { changeKind, useStore, visibleFiles } from './store'
-import { GLYPH, fmt, splitPath, statusLabel } from './util'
+import { GLYPH, fmt, plural, splitPath, statusLabel } from './util'
 
 type Role = 'focus' | 'dep' | 'user' | 'dim' | null
 type FileNodeData = { f: FileInfo; active: boolean; cycle: boolean; read: boolean; role: Role; notes: number; level: number; depChanged: boolean }
@@ -22,7 +22,7 @@ export function Delta({ a, r }: { a: number; r: number }) {
 
 function Stat({ f, read }: { f: FileInfo; read: boolean }) {
   if (f.binary) return <span className="num muted">binary</span>
-  if (read && f.status !== 'invalidated') return <span className="num muted">{fmt(f.lines)} lines</span>
+  if (read && f.status !== 'invalidated') return <span className="num muted">{plural(f.lines, 'line')}</span>
   return <span className="num"><Delta a={f.stat[0]} r={f.stat[1]} /></span>
 }
 
@@ -198,12 +198,16 @@ function FlowGraph() {
     const connected = new Set(st?.edges.flatMap((e) => [e.from, e.to]))
     const target = nodes.filter((n) => connected.has(n.id))
     if (!readable) { rf.fitView({ nodes: target.length ? target : undefined, padding: 0.12, maxZoom: 1 }); return }
-    // First view: never below a zoom where names are legible; if it doesn't fit, start at the top-left (dependencies first).
-    const b = rf.getNodesBounds(target.length ? target : nodes)
+    // First view: everything if it stays legible (zoom ≥ 0.6), else the dependency graph; top-aligned, clear of the
+    // zoom controls on the left, and starting at the left (dependencies first) when it doesn't fit.
     const { width, height } = document.querySelector('.graph-panel .react-flow')!.getBoundingClientRect()
-    const z = Math.min(1, Math.max(0.6, 0.88 * Math.min(width / b.width, height / b.height)))
-    const pos = (size: number, len: number, start: number) => (len * z <= size ? (size - len * z) / 2 : 24) - start * z
-    rf.setViewport({ x: pos(width, b.width, b.x), y: pos(height, b.height, b.y), zoom: z })
+    const L = 56, T = 24
+    const zoomFor = (b: { width: number; height: number }) => Math.min(1, ((width - L - 16) / b.width), (height - 2 * T) / b.height)
+    const all = rf.getNodesBounds(nodes)
+    const b = zoomFor(all) >= 0.6 || !target.length ? all : rf.getNodesBounds(target)
+    const z = Math.max(0.6, zoomFor(b))
+    const x = b.width * z <= width - L ? L + (width - L - b.width * z) / 2 : L
+    rf.setViewport({ x: x - b.x * z, y: T - b.y * z, zoom: z })
   }
 
   useEffect(() => {
@@ -306,6 +310,7 @@ function FileList() {
 
 function LegendStrip() {
   const st = useStore((s) => s.st)
+  const graph = useStore((s) => s.prefs.view !== 'list')
   const read = st?.session.kind === 'read'
   const counts = useMemo(() => {
     const c: Record<Status, number> = { pending: 0, partial: 0, reviewed: 0, invalidated: 0 }
@@ -323,10 +328,10 @@ function LegendStrip() {
       <span className="sep" />
       <span className="lg"><span className="lg-box" />source</span>
       <span className="lg"><span className="lg-box test" />test</span>
-      <span className="sep" />
+      {graph && <><span className="sep" />
       <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-dep)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-dep)" /></svg>deps</span>
       <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-user)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-user)" /></svg>users</span>
-      {graphInfo(st).cycle.size > 0 && <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-cycle)" strokeDasharray="3 2" /><path d="M14 1l5 3-5 3z" fill="var(--edge-cycle)" /></svg>cycle</span>}
+      {graphInfo(st).cycle.size > 0 && <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-cycle)" strokeDasharray="3 2" /><path d="M14 1l5 3-5 3z" fill="var(--edge-cycle)" /></svg>cycle</span>}</>}
     </div>
   )
 }

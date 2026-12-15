@@ -26,13 +26,13 @@ function cmd(id: string, title: string, key: string, b: Bind & { global?: boolea
 
 export const COMMANDS: Cmd[] = [
   cmd('open', 'Go to file', 'P', { code: 'KeyP', mod: true, global: true }, () => S().set({ modal: S().modal === 'open' ? null : 'open' })),
-  cmd('reviewFile', 'Review file / mark read', 'Enter', { code: 'Enter', mod: true }, () => {
+  cmd('reviewFile', 'Review file / mark read', '↵', { code: 'Enter', mod: true }, () => {
     const { active, selection, review } = S()
     if (selection.length > 1) review(selection)
     else if (active) diffCommands.reviewFile?.()
   }),
   cmd('undo', 'Undo last review', 'Z', { code: 'KeyZ', mod: true }, () => S().undo()),
-  cmd('reviewHunk', 'Review current chunk', 'Enter', { code: 'Enter', mod: true, shift: true }, () => diffCommands.reviewHunk?.()),
+  cmd('reviewHunk', 'Review current chunk', '↵', { code: 'Enter', mod: true, shift: true }, () => diffCommands.reviewHunk?.()),
   cmd('nextHunk', 'Next chunk', 'F7', { code: 'F7' }, () => diffCommands.nextHunk?.(), { code: 'KeyJ', alt: true }),
   cmd('prevHunk', 'Previous chunk', 'F7', { code: 'F7', shift: true }, () => diffCommands.prevHunk?.(), { code: 'KeyK', alt: true }),
   cmd('nextFile', 'Next unreviewed file', 'F8', { code: 'F8' }, () => nextUnreviewed(1)),
@@ -62,7 +62,7 @@ export const COMMANDS: Cmd[] = [
   cmd('comments', 'Comments panel', 'C', { code: 'KeyC', alt: true, shift: true }, () => S().set({ drawer: !S().drawer })),
   cmd('range', 'Timeline: back to default range', 'T', { code: 'KeyT', alt: true }, () => diffCommands.resetRange?.()),
   cmd('refresh', 'Check for new commits', 'R', { code: 'KeyR', alt: true, shift: true }, () => S().refresh()),
-  cmd('theme', 'Toggle light / dark theme', 'T', { code: 'KeyT', alt: true, shift: true }, toggleTheme),
+  cmd('theme', 'Toggle light / dark theme', 'T', { code: 'KeyT', alt: true, shift: true, global: true }, toggleTheme),
   cmd('sessions', 'All sessions', 'S', { code: 'KeyS', alt: true }, () => { location.hash = '#/' }),
   cmd('help', 'Keyboard shortcuts', '?', { code: 'Slash', shift: true }, () => S().set({ modal: S().modal === 'help' ? null : 'help' })),
 ]
@@ -89,12 +89,11 @@ export function onKeyDown(e: KeyboardEvent) {
     else if (s.drawer) s.set({ drawer: false })
     return
   }
-  if (!s.sid) return
   const mod = e.metaKey || e.ctrlKey
   const c = COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
-  if (!c) return
+  if (!c || (!s.sid && c.id !== 'theme')) return // only the theme toggle works outside a session
   if (typing(e) && !c.global) return
-  if (s.modal && c.id !== s.modal && !['open', 'help', 'quickwins', 'theme'].includes(c.id)) return
+  if (s.modal && c.id !== s.modal && !['open', 'help', 'quickwins', 'theme', 'undo'].includes(c.id)) return
   e.preventDefault()
   e.stopPropagation()
   c.run()

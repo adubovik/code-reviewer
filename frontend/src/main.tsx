@@ -15,14 +15,15 @@ loader.config({ monaco })
 // Calmer diff fills than Monaco's defaults, so reviewed/unreviewed cues stay readable.
 const calm = (dark: boolean) => ({
   'diffEditor.insertedLineBackground': dark ? '#3fb95014' : '#1a7f370d',
-  'diffEditor.insertedTextBackground': dark ? '#3fb95033' : '#1a7f3722',
+  'diffEditor.insertedTextBackground': dark ? '#3fb9501f' : '#1a7f3718',
   'diffEditor.removedLineBackground': dark ? '#f8514914' : '#cf222e0d',
-  'diffEditor.removedTextBackground': dark ? '#f8514933' : '#cf222e22',
+  'diffEditor.removedTextBackground': dark ? '#f851491f' : '#cf222e18',
   // Monaco greys out an expanded "N hidden lines" region; unchanged code should look like any other context.
   'diffEditor.unchangedCodeBackground': '#00000000',
 })
-monaco.editor.defineTheme('cr-dark', { base: 'vs-dark', inherit: true, rules: [], colors: { 'editor.background': '#1e1e1e', ...calm(true) } })
-monaco.editor.defineTheme('cr-light', { base: 'vs', inherit: true, rules: [], colors: calm(false) })
+// Brighter comment/keyword tokens keep ≥ 4.5:1 on the add/remove tints, not only on the plain background.
+monaco.editor.defineTheme('cr-dark', { base: 'vs-dark', inherit: true, rules: [{ token: 'comment', foreground: '8cbf75' }, { token: 'keyword', foreground: '6cb0e6' }], colors: { 'editor.background': '#1e1e1e', ...calm(true) } })
+monaco.editor.defineTheme('cr-light', { base: 'vs', inherit: true, rules: [{ token: 'comment', foreground: '006b00' }], colors: calm(false) })
 // Monaco's theme is global: follow the app theme even when no editor is mounted (quick-win snippets colorize with it).
 const syncTheme = () => monaco.editor.setTheme(document.documentElement.dataset.theme === 'light' ? 'cr-light' : 'cr-dark')
 syncTheme()

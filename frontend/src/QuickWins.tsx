@@ -7,6 +7,10 @@ import { useStore } from './store'
 import { GLYPH, monacoLang, splitPath } from './util'
 
 const TITLES: Record<string, string> = { comments: 'Comments & docs only', imports: 'Import changes only', whitespace: 'Whitespace / formatting only' }
+const HINT: Record<string, string> = {
+  rename: 'One identifier swapped for a new one everywhere in the file', comments: 'Only comments or docstrings changed',
+  imports: 'Only import lines changed', whitespace: 'Only whitespace or line breaks changed',
+}
 const KIND: Record<string, string> = { rename: 'Rename', comments: 'Docs', imports: 'Imports', whitespace: 'Format' }
 
 function actions(items: QuickWin[], action: 'review' | 'unreview'): HunkAction[] {
@@ -147,7 +151,7 @@ export function QuickWins() {
                     <header onClick={() => toggle(gk)}>
                       <button className={`twist${isOpen(gk) ? ' open' : ''}`} aria-label={isOpen(gk) ? 'Collapse group' : 'Expand group'}><Icon name="chevron" size={14} /></button>
                       <Tick items={items} onAct={doAct} what="group" />
-                      <span className={`qw-kind k-${g.kind}`}>{KIND[g.kind]}</span>
+                      <span className={`qw-kind k-${g.kind}`} title={HINT[g.kind]}>{KIND[g.kind]}</span>
                       {g.kind === 'rename' ? <span>{g.key.split(', ').map((pair) => {
                         const [a, b] = pair.split('→')
                         return <code key={pair} className="rename"><span className="del">{a}</span> → <span className="add">{b}</span></code>

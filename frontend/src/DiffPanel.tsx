@@ -8,7 +8,7 @@ import { graphInfo } from './derive'
 import { useTheme } from './keys'
 import { changeKind, useStore } from './store'
 import { Timeline } from './Timeline'
-import { GLYPH, monacoLang, splitPath, statusLabel } from './util'
+import { GLYPH, monacoLang, plural, splitPath, statusLabel } from './util'
 
 type Ed = M.editor.ICodeEditor
 
@@ -154,7 +154,7 @@ export function DiffPanel() {
           card.className = 'comment-card'
           const meta = document.createElement('div')
           meta.className = 'comment-meta'
-          meta.textContent = `${c.visibility === 'github' ? 'GitHub' : 'Private'} · ${c.state}`
+          meta.textContent = c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'
           const body = document.createElement('div')
           body.className = 'comment-body'
           body.textContent = c.body
@@ -253,7 +253,11 @@ export function DiffPanel() {
     diffCommands.reviewHunk = () => {
       if (!reviewMode) return
       const i = changes.findIndex((_, j) => j >= cur && !reviewed(j))
-      if (i >= 0) { act(i, 'review'); setCur(i) }
+      if (i < 0) return
+      act(i, 'review')
+      const next = changes.findIndex((_, j) => j > i && !reviewed(j))
+      if (next >= 0) reveal(next)
+      else setCur(i)
     }
     diffCommands.reviewFile = () => { if (active && atHead && d?.status !== 'reviewed') review([active]) }
     diffCommands.comment = () => {
@@ -268,7 +272,7 @@ export function DiffPanel() {
   const plainOpts = useMemo(() => ({ ...EDITOR_OPTS, wordWrap: wrap ? 'on' as const : 'off' as const }), [wrap])
   const diffOpts = useMemo(() => ({
     ...plainOpts, renderSideBySide: sideBySide, diffWordWrap: 'inherit' as const, originalEditable: false, ignoreTrimWhitespace: false,
-    renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: false,
+    renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: true, // < 900px (e.g. comments drawer open)
     hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 5, revealLineCount: 20 },
   }), [plainOpts, sideBySide])
 
@@ -297,14 +301,15 @@ export function DiffPanel() {
       <div className="diff-head">
         <div className="dh-title">
           <div className="dh-line">
-            <b className={`dh-name${info?.change === 'D' ? ' deleted' : ''}`}>{name}</b>
-            <span className={`pill st-${status}`}>{GLYPH[status]} {status === 'partial' && reviewMode && changes.length ? `${done}/${changes.length} chunks` : statusLabel(status, read)}</span>
-            {info && !read && <span className={`tagpill c-${changeKind(info.change)}`}>{CHANGE_TAG[changeKind(info.change)]}</span>}
-            {info && <span className="tagpill">{CAT_LABEL[info.category]}</span>}
-            {!d.binary && (plain ? <span className="num muted">{modified.split('\n').length - (modified.endsWith('\n') ? 1 : 0)} lines</span>
+            {/* priority order: what's dropped first when narrow comes last */}
+            <b className={`dh-name${info?.change === 'D' ? ' deleted' : ''}`} title={active}>{name}</b>
+            {!d.binary && (plain ? <span className="num muted">{plural(modified.split('\n').length - (modified.endsWith('\n') ? 1 : 0), 'line')}</span>
               : <span className="num" title={reviewMode ? 'Left to review in this file' : 'Changes in the selected range'}>
                 {statsReady ? <Delta a={added} r={removed} /> : <span className="muted">…</span>}
               </span>)}
+            <span className={`pill st-${status}`}>{GLYPH[status]} {status === 'partial' && reviewMode && changes.length ? `${done}/${changes.length} chunks` : statusLabel(status, read)}</span>
+            {info && !read && <span className={`tagpill c-${changeKind(info.change)}`}>{CHANGE_TAG[changeKind(info.change)]}</span>}
+            {info && <span className="tagpill">{CAT_LABEL[info.category]}</span>}
           </div>
           <div className="dh-line sub" title={active}>
             <span className="dh-path">{`‎${dir}${name}‎`}</span>
@@ -437,7 +442,8 @@ function EmptyDiff() {
         ) : left === 0 ? (
           <>
             <p className="big">✓ All {st.files.length} files {read ? 'read' : 'reviewed'}</p>
-            {drafts > 0 && <button className="btn primary" onClick={() => useStore.getState().set({ drawer: true })}>Publish {drafts} draft comment{drafts > 1 ? 's' : ''}</button>}
+            {drafts > 0 && <button className="btn primary" onClick={() => useStore.getState().set({ drawer: true })}>Publish {plural(drafts, 'draft comment')}…</button>}
+            <a className="btn ghost" href="#/">Back to sessions</a>
           </>
         ) : (
           <>

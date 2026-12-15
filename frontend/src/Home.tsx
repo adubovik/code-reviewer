@@ -19,7 +19,7 @@ export function Home() {
       <header className="toolbar">
         <a href="#/" className="brand"><Logo /> CodeReviewer</a>
         <span className="spacer" />
-        <button className="icon-btn" title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`} aria-label="Toggle theme" onClick={toggleTheme}>
+        <button className="icon-btn" title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme (⌥⇧T)`} aria-label="Toggle theme" onClick={toggleTheme}>
           <Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
       </header>
       <main className="home-main">
@@ -76,7 +76,11 @@ function NewSession() {
     setErr('')
     setSrcErr('')
     const src = source.trim()
-    if (!src || !(/^(https?:\/\/)?github\.com\//.test(src) || /^[\w.-]+\/[\w.-]+$/.test(src) || src.startsWith('/') || src.startsWith('~'))) return
+    if (!src) return
+    if (!(/^(https?:\/\/)?github\.com\//.test(src) || /^[\w.-]+\/[\w.-]+$/.test(src) || src.startsWith('/') || src.startsWith('~'))) {
+      timer.current = window.setTimeout(() => setSrcErr('Not a GitHub link, owner/repo, or an absolute path'), 500)
+      return
+    }
     const tree = src.match(/\/tree\/([^?#]+)/)
     if (tree) { setKind('read'); setHead(tree[1]) }
     if (/\/pull\/\d+/.test(src)) setKind('review')
@@ -85,8 +89,9 @@ function NewSession() {
       try {
         const r = await api.refs(src)
         setRefs(r)
-        if (!tree) setHead((h) => h || r.default)
-        setBase((b) => b || (r.refs.includes('main') ? 'main' : r.refs.includes('master') ? 'master' : r.default))
+        const guess = r.refs.includes('main') ? 'main' : r.refs.includes('master') ? 'master' : r.default
+        setBase((b) => b || guess)
+        if (!tree) setHead((h) => h || (r.default !== guess ? r.default : '')) // never pre-fill head = base
       } catch (e) {
         setSrcErr((e as Error).message)
       } finally {
@@ -140,12 +145,12 @@ function NewSession() {
           {kind === 'review' && (
             <div className="field">
               <label htmlFor="base">Base</label>
-              <input id="base" className="input mono" list="refs" value={base} onChange={(e) => setBase(e.target.value)} placeholder="main" spellCheck={false} />
+              <input id="base" className="input mono" list="refs" value={base} onChange={(e) => setBase(e.target.value)} placeholder="e.g. main" spellCheck={false} />
             </div>
           )}
           <div className="field">
             <label htmlFor="head">{kind === 'review' ? 'Head (feature branch)' : 'Branch'}</label>
-            <input id="head" className={`input mono${same ? ' invalid' : ''}`} aria-invalid={same} list="refs" value={head} onChange={(e) => setHead(e.target.value)} placeholder={refs?.default || 'branch'} spellCheck={false} />
+            <input id="head" className={`input mono${same ? ' invalid' : ''}`} aria-invalid={same} list="refs" value={head} onChange={(e) => setHead(e.target.value)} placeholder={kind === 'review' ? 'e.g. feature/x' : `e.g. ${refs?.default || 'main'}`} spellCheck={false} />
           </div>
           <datalist id="refs">{refs?.refs.map((r) => <option key={r} value={r} />)}</datalist>
         </div>

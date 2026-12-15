@@ -4,7 +4,7 @@ import { Delta } from './Graph'
 import { Icon } from './icons'
 import { COMMANDS } from './keys'
 import { reveal, useStore, visibleFiles } from './store'
-import { GLYPH, ago, fuzzy, matchPath, splitPath } from './util'
+import { GLYPH, ago, fuzzy, matchPath, plural, splitPath } from './util'
 
 function Highlight({ text, idx }: { text: string; idx: Set<number> }) {
   return <>{[...text].map((ch, i) => (idx.has(i) ? <b key={i} className="hl">{ch}</b> : ch))}</>
@@ -31,6 +31,7 @@ export function QuickOpen() {
     return files
       .flatMap((f) => { const m = matchPath(q.trim(), f.path); return m ? [{ f, ...m }] : [] })
       .sort((a, b) => a.score - b.score)
+      .filter((x, _, all) => all[0].score >= 4e4 || x.score < 5e4) // a name matched: letters scattered over paths are noise
       .slice(0, 50)
       .map((x) => ({ key: x.f.path, f: x.f, idx: new Set(x.idx) }))
   }, [q, st, cmd])
@@ -120,7 +121,7 @@ export function CommentsDrawer() {
     <aside className="drawer" aria-label={read ? 'Notes' : 'Comments'}>
       <div className="modal-head">
         <b>{read ? 'Notes' : 'Comments'}</b>
-        <span className="muted">{comments.length}{isPr ? ` · ${drafts.length} draft${drafts.length === 1 ? '' : 's'}` : ''}</span>
+        <span className="muted">{plural(comments.length, read ? 'note' : 'comment')}{isPr && drafts.length ? ` · ${plural(drafts.length, 'draft')}` : ''}</span>
         <span className="spacer" />
         <button className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={() => set({ drawer: false })}><Icon name="close" /></button>
       </div>
@@ -128,7 +129,7 @@ export function CommentsDrawer() {
         {!comments.length && <p className="muted pad">No comments yet. Click a line number in the editor (or press ⌥C) to add one.</p>}
         {byFile.map(([path, cs]) => (
           <div key={path} className="dfile">
-            <div className="dpath">{path}</div>
+            <div className="dpath" title={path}>{'\u200E'}{path}{'\u200E'}</div>
             {cs.map((c) => (
               <button key={c.id} className="dcard" onClick={() => { setActive(path, true) }}>
                 <div className="comment-meta">
