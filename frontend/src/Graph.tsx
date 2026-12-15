@@ -75,6 +75,15 @@ function ClusterBands({ bands, posRef }: { bands: Band[]; posRef: { current: Map
   )
 }
 
+/** Forward edges. The stock bezier pulls its handles out by only half the horizontal gap, so an edge from far above
+ *  into the next column falls almost vertically and turns horizontal under the arrowhead, which then looks bent
+ *  off the shaft. Pulling the handles out by up to half the vertical drop gives every edge a visible horizontal
+ *  run into the head. */
+function FwdEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd }: EdgeProps) {
+  const off = Math.max((targetX - sourceX) / 2, Math.min(Math.abs(targetY - sourceY) / 2, 120))
+  return <BaseEdge path={`M ${sourceX},${sourceY} C ${sourceX + off},${sourceY} ${targetX - off},${targetY} ${targetX},${targetY}`} style={style} markerEnd={markerEnd} />
+}
+
 /** Cycle edges point right-to-left; arc them through a free lane above or below every box they span (`data.lane`). */
 function BackEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd, data }: EdgeProps) {
   const y = (sourceY + targetY) / 2
@@ -94,7 +103,7 @@ function freeLane(a: Pos, b: Pos, all: Iterable<Pos>): number {
 }
 
 const nodeTypes = { file: FileBox }
-const edgeTypes = { back: BackEdge }
+const edgeTypes = { back: BackEdge, fwd: FwdEdge }
 const ARIA = { 'node.a11yDescription.default': 'Click to open the file', 'node.a11yDescription.keyboardDisabled': 'Click to open the file' }
 const MINI: Record<Status, string> = { pending: 'var(--st-pending)', partial: 'var(--st-reviewed)', reviewed: 'var(--st-reviewed)', invalidated: 'var(--st-invalid)' }
 
@@ -204,7 +213,7 @@ function FlowGraph() {
       const back = !!a && !!b && a.x >= b.x
       return {
         id: `${e.from}>${e.to}`, source: e.from, target: e.to, selectable: false,
-        type: back ? 'back' : 'default', data: back ? { lane: freeLane(a, b, posRef.current.values()) } : undefined,
+        type: back ? 'back' : 'fwd', data: back ? { lane: freeLane(a, b, posRef.current.values()) } : undefined,
         style: { stroke: color, strokeWidth: on || e.cycle ? 1.75 : 1, strokeDasharray: e.cycle ? '4 3' : undefined, opacity: kind === 'dim' ? 0.18 : 1 },
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
       }
