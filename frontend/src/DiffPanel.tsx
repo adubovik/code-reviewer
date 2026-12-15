@@ -19,6 +19,7 @@ const EDITOR_OPTS: M.editor.IStandaloneEditorConstructionOptions = {
   readOnly: true, minimap: { enabled: false }, fontSize: 13, lineHeight: 20, scrollBeyondLastLine: false,
   fontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace', renderLineHighlight: 'none',
   glyphMargin: false, folding: false, automaticLayout: true, domReadOnly: true, stickyScroll: { enabled: false },
+  lineDecorationsWidth: 28, // the diff's +/− sits centred here, clear of the line number and the code
 }
 
 function toHunk(c: M.editor.ILineChange): Hunk {
@@ -124,9 +125,11 @@ export function DiffPanel() {
     requestAnimationFrame(() => requestAnimationFrame(() => modRef.current?.revealLineInCenter(jumpTo.line)))
     useStore.getState().set({ jumpTo: null })
   }, [jumpTo, active, ready])
+  // (keyed by the loaded file, not `active`: while the next file loads, `d` is still the previous one, and range ids
+  // like "base" repeat across files — keying by `active` froze the previous file's text under the new file's key)
   const frozen = useRef<{ key: string; text: string } | null>(null)
-  const fromKey = `${active}|${range?.[0]}`
-  if (d && from?.hash && frozen.current?.key !== fromKey) frozen.current = { key: fromKey, text: d.contents[from.hash] ?? '' }
+  const fromKey = `${d?.path}|${range?.[0]}`
+  if (d && d.path === active && from?.hash && frozen.current?.key !== fromKey) frozen.current = { key: fromKey, text: d.contents[from.hash] ?? '' }
   const original = (frozen.current?.key === fromKey ? frozen.current.text : '') ?? ''
   const modified = (to?.hash && d?.contents[to.hash]) ?? ''
   const lastRev = d && [...d.points].reverse().find((p) => p.kind === 'review')
@@ -224,8 +227,8 @@ export function DiffPanel() {
         },
       })
       const span = h[3] > h[2] ? { startLineNumber: h[2] + 1, endLineNumber: h[3] } : { startLineNumber: line, endLineNumber: line }
-      if (done && h[3] > h[2]) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, inlineClassName: 'cr-reviewed-text', linesDecorationsClassName: 'cr-reviewed-gutter' } })
-      if (i === cur) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, linesDecorationsClassName: 'cr-current-gutter' } })
+      if (done && h[3] > h[2]) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, inlineClassName: 'cr-reviewed-text', marginClassName: 'cr-reviewed-gutter' } })
+      if (i === cur) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, marginClassName: 'cr-current-gutter' } })
     })
     if (!decoIds.current) decoIds.current = mod.createDecorationsCollection(decos)
     else decoIds.current.set(decos)
