@@ -33,7 +33,7 @@ export function ChangeBadge({ change }: { change: string }) {
 
 const FileBox = memo(function FileBox({ data, selected }: NodeProps<FileNode>) {
   const { f, active, cycle, read, role, notes, level, depChanged } = data
-  const [dir, name] = splitPath(f.path)
+  const name = splitPath(f.path)[1]
   const [ta, tr] = f.total
   const done = ta + tr ? 1 - (f.stat[0] + f.stat[1]) / (ta + tr) : 0
   return (
@@ -52,7 +52,7 @@ const FileBox = memo(function FileBox({ data, selected }: NodeProps<FileNode>) {
       <div className="node-row sub">
         {!read && <ChangeBadge change={f.change} />}
         {f.lang && <span className="level" title="Dependency level: L0 depends on no other changed file">L{level}</span>}
-        <span className="node-dir">{`‎${dir}‎`}</span>
+        <span className="spacer" />
         <Stat f={f} read={read} />
       </div>
       <Handle type="source" position={Position.Right} isConnectable={false} />
@@ -323,12 +323,17 @@ function LegendStrip() {
   }, [st])
   if (!st) return null
   const dc = graphInfo(st).depChanged.size
+  const kinds = new Set(st.files.map((f) => changeKind(f.change)))
   return (
     <div className="legend-strip">
       {(['pending', 'partial', 'reviewed', 'invalidated'] as const).filter((s) => s !== 'invalidated' || counts[s]).map((s) => (
         <span key={s} className={`lg st-${s}`}><span className="glyph">{GLYPH[s]}</span>{statusLabel(s, read).toLowerCase()} {counts[s]}</span>
       ))}
       {dc > 0 && <span className="lg"><span className="warn">⚠</span>dependency changed {dc}</span>}
+      {!read && <><span className="sep" />
+      {(['A', 'M', 'R', 'D'] as const).filter((k) => kinds.has(k)).map((k) => (
+        <span key={k} className="lg"><span className={`cbadge c-${k}`}>{k}</span>{{ A: 'added', M: 'modified', R: 'renamed', D: 'deleted' }[k]}</span>
+      ))}</>}
       <span className="sep" />
       <span className="lg"><span className="lg-box" />source</span>
       <span className="lg"><span className="lg-box test" />test</span>

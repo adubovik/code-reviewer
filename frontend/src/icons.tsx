@@ -37,13 +37,6 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 
 export function Logo({ size = 18 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect width="32" height="32" rx="7" fill="#1e1e1e" />
-      <path d="M12 9C15 9 14 16 16.5 16M12 23C15 23 14 16 16.5 16" fill="none" stroke="#8b8b8b" strokeWidth="1.8" />
-      <rect x="3" y="6" width="9" height="6" rx="1.5" fill="#3794ff" />
-      <rect x="3" y="20" width="9" height="6" rx="1.5" fill="#3794ff" />
-      <circle cx="23" cy="16" r="7" fill="#3fb950" />
-      <path d="M19.6 16.2l2.3 2.3 4.5-4.7" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <img src="/favicon.svg" width={size} height={size} alt="" /> // the favicon itself, so the two never drift apart
   )
 }

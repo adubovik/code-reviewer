@@ -26,7 +26,7 @@ interface Store {
   fitTick: number
   focusTick: number          // center graph on active node
   fileTick: number           // bump to reload the open diff
-  modal: null | 'open' | 'quickwins' | 'help' | 'sessions'
+  modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions'
   drawer: boolean
   banner: string | null
   undoStack: Snapshot[][]    // per review action, the files' state before it

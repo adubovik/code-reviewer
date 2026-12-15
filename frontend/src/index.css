@@ -131,9 +131,7 @@ textarea { width: 100%; resize: vertical; }
 .graph-panel { position: relative; min-width: 240px; background: var(--bg-canvas); display: flex; flex-direction: column; }
 .graph-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .graph-wrap > .react-flow, .graph-wrap > .file-list { flex: 1; min-height: 0; }
-.legend-strip { flex-shrink: 0; display: flex; flex-wrap: nowrap; overflow: hidden; align-items: center; gap: 4px 12px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--bg-app); font-size: 11px; color: var(--fg-2); }
-.graph-panel { container-type: inline-size; }
-@container (max-width: 600px) { .legend-strip .edge-lg { display: none; } }
+.legend-strip { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--bg-app); font-size: 11px; color: var(--fg-2); }
 .legend-strip .lg { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .legend-strip .sep { width: 1px; height: 12px; background: var(--border-strong); }
 .legend-strip .glyph { width: 12px; text-align: center; }
@@ -190,7 +188,6 @@ textarea { width: 100%; resize: vertical; }
 .node-row { display: flex; align-items: center; gap: 6px; height: 18px; min-width: 0; }
 .node-row.sub { height: 16px; }
 .node-name { font-size: 12px; font-weight: 600; color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-.node-dir { font-size: 11px; color: var(--fg-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; flex: 1; min-width: 0; }
 .node .num { font-size: 11px; }
 .node-notes { display: inline-flex; gap: 2px; align-items: center; color: var(--accent); font-size: 11px; }
 .cycle-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--edge-cycle); flex-shrink: 0; }
@@ -318,6 +315,7 @@ textarea { width: 100%; resize: vertical; }
 .qw-kind { font: 700 11px var(--font-ui); letter-spacing: .05em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--r-2); background: var(--bg-active); color: var(--fg-2); }
 .qw-kind.k-rename { color: var(--cat-test); } .qw-kind.k-imports { color: var(--cat-main); } .qw-kind.k-comments { color: var(--cat-docs); }
 .rename { margin-left: 6px; font-weight: 400; }
+.qw-closes { color: var(--fg-2); }
 .qw-group header .muted { white-space: nowrap; }
 .qw-filesec { margin: 2px 0 0 12px; }
 .qw-filehead { display: flex; align-items: center; gap: 6px; font-size: 12px; height: 26px; cursor: pointer; border-radius: var(--r-1); padding-right: 4px; position: sticky; top: 34px; z-index: 1; background: var(--bg-overlay); }

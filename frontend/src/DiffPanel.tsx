@@ -112,7 +112,8 @@ export function DiffPanel() {
   const to = range && pts.get(range[1])
   const original = (from?.hash && d?.contents[from.hash]) ?? ''
   const modified = (to?.hash && d?.contents[to.hash]) ?? ''
-  const reviewMode = !!d && !!from && !!to && from.hash === d.anchor_hash && to.hash === d.head_hash
+  // chunks can be reviewed from the anchor (reviewed ones dimmed, click to undo) or from what's reviewed so far (default)
+  const reviewMode = !!d && !!from && !!to && (from.hash === d.anchor_hash || from.hash === d.reviewed_hash) && to.hash === d.head_hash
   const atHead = !!d && to?.hash === d.head_hash
   const plain = !!d && original === '' && modified !== '' && from?.kind === 'base'
   const fileComments = useMemo(() => comments.filter((c) => c.path === active), [comments, active])

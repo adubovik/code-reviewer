@@ -26,6 +26,7 @@ function cmd(id: string, title: string, key: string, b: Bind & { global?: boolea
 
 export const COMMANDS: Cmd[] = [
   cmd('open', 'Go to file', 'P', { code: 'KeyP', mod: true, global: true }, () => S().set({ modal: S().modal === 'open' ? null : 'open' })),
+  cmd('commands', 'Show all commands', 'P', { code: 'KeyP', mod: true, shift: true, global: true }, () => S().set({ modal: S().modal === 'commands' ? null : 'commands' })),
   cmd('reviewFile', 'Review file / mark read', '↵', { code: 'Enter', mod: true }, () => {
     const { active, selection, review } = S()
     if (selection.length > 1) review(selection)
@@ -93,7 +94,7 @@ export function onKeyDown(e: KeyboardEvent) {
   const c = COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
   if (!c || (!s.sid && c.id !== 'theme')) return // only the theme toggle works outside a session
   if (typing(e) && !c.global) return
-  if (s.modal && c.id !== s.modal && !['open', 'help', 'quickwins', 'theme', 'undo'].includes(c.id)) return
+  if (s.modal && c.id !== s.modal && !['open', 'commands', 'help', 'quickwins', 'theme', 'undo'].includes(c.id)) return
   e.preventDefault()
   e.stopPropagation()
   c.run()

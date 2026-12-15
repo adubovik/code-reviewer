@@ -1,10 +1,11 @@
 import { useMonaco } from '@monaco-editor/react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, type HunkAction, type QuickWin, type QuickWinGroup } from './api'
+import { Delta } from './Graph'
 import { Icon } from './icons'
 import { useTheme } from './keys'
 import { useStore } from './store'
-import { GLYPH, monacoLang, splitPath } from './util'
+import { GLYPH, monacoLang, plural, splitPath } from './util'
 
 const TITLES: Record<string, string> = { comments: 'Comments & docs only', imports: 'Import changes only', whitespace: 'Whitespace / formatting only' }
 const HINT: Record<string, string> = {
@@ -45,7 +46,6 @@ function buildTree(paths: string[]): Dir {
   return compact(root)
 }
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
 export function QuickWins() {
   const sid = useStore((s) => s.sid)!
@@ -63,6 +63,8 @@ export function QuickWins() {
   const status = useMemo(() => new Map(st?.files.map((f) => [f.path, f.status])), [st])
   const all = useMemo(() => groups?.flatMap((g) => g.items) ?? [], [groups])
   const pending = all.filter((i) => !i.reviewed)
+  // lines that reviewing everything here takes off the review: + head side, − anchor side of each pending chunk
+  const closes = pending.reduce((n, { hunk: [os, oe, ms, me] }) => [n[0] + me - ms, n[1] + oe - os], [0, 0])
   const left = useMemo(() => {
     const m = new Map<string, number>()
     for (const i of all) m.set(i.path, (m.get(i.path) || 0) + (i.reviewed ? 0 : 1))
@@ -121,6 +123,7 @@ export function QuickWins() {
           <Icon name="sparkle" />
           <b>Quick wins</b>
           <span className="muted">{groups ? `${plural(pending.length, 'chunk')} left · ${plural(left.size, 'file')}` : 'Analyzing…'}</span>
+          {pending.length > 0 && <span className="num qw-closes" title="Lines you take off the review by approving every quick win">closes <Delta a={closes[0]} r={closes[1]} /></span>}
           <span className="spacer" />
           <button className="btn ghost small" disabled={!groupKeys.length} onClick={() => setClosed(allCollapsed ? new Set() : new Set(groupKeys))}>{allCollapsed ? 'Expand all' : 'Collapse all'}</button>
           <label className="check"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> Hide reviewed</label>

@@ -10,10 +10,11 @@ function Highlight({ text, idx }: { text: string; idx: Set<number> }) {
   return <>{[...text].map((ch, i) => (idx.has(i) ? <b key={i} className="hl">{ch}</b> : ch))}</>
 }
 
-export function QuickOpen() {
+/** ⌘P: go to file; ⇧⌘P (or typing ">"): run a command, as in VS Code. */
+export function QuickOpen({ commands = false }: { commands?: boolean }) {
   const st = useStore((s) => s.st)
   const prefs = useStore((s) => s.prefs)
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(commands ? '>' : '')
   const [i, setI] = useState(0)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => { list.current?.children[i]?.scrollIntoView({ block: 'nearest' }) }, [i]) // keep the keyboard selection visible
@@ -164,7 +165,7 @@ export function CommentsDrawer() {
 }
 
 const HELP: [string, string[], [string, string][]][] = [
-  ['Navigate', ['open', 'nextFile', 'prevFile', 'nextHunk', 'prevHunk', 'sessions'], []],
+  ['Navigate', ['open', 'commands', 'nextFile', 'prevFile', 'nextHunk', 'prevHunk', 'sessions'], []],
   ['Review', ['reviewFile', 'reviewHunk', 'undo', 'quickwins', 'comment', 'comments'],
     [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number']]],
   ['Diff', ['inline', 'wrap', 'range'], []],

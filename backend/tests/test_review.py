@@ -39,6 +39,10 @@ mk = lambda hk, action="review": [{"path": "app/b.py", "action": action, "anchor
                                     "head_hash": d["head_hash"], "hunks": [list(hk)]}]
 service.review_hunks(sid, mk(hs[0]))
 assert service.state(sid)["files"][[f["path"] for f in service.state(sid)["files"]].index("app/b.py")]["status"] == "partial"
+# the default diff of a partly reviewed file starts at what's reviewed, so reviewed chunks aren't shown again
+d2 = service.file_detail(sid, "app/b.py")
+start = next(p for p in d2["points"] if p["id"] == d2["default"][0])
+assert start["kind"] == "review" and start["hash"] == d2["reviewed_hash"], d2["default"]
 for hk in hs[1:]:
     service.review_hunks(sid, mk(hk))
 b = lambda: next(f for f in service.state(sid)["files"] if f["path"] == "app/b.py")

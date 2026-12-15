@@ -21,4 +21,4 @@ dev: ## Backend on :8765 with reload + Vite dev server on :5173
 
 test:
 	cd backend && .venv/bin/python -m app.diffing && .venv/bin/python -m tests.test_review
-	cd frontend && npx tsc -b && node --experimental-strip-types checks/util.check.ts
+	cd frontend && npx tsc -b && node --experimental-strip-types checks/util.check.ts && node --experimental-strip-types checks/layout.check.ts

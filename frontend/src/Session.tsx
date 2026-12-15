@@ -82,7 +82,7 @@ export function Session({ sid, file }: { sid: number; file: string | null }) {
           </section>
         </div>
       )}
-      {modal === 'open' && <QuickOpen />}
+      {(modal === 'open' || modal === 'commands') && <QuickOpen key={modal} commands={modal === 'commands'} />}
       {modal === 'quickwins' && <QuickWins />}
       {modal === 'help' && <Help />}
       <Toasts />

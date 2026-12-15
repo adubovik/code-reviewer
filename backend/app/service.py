@@ -260,11 +260,13 @@ def file_detail(sid: int, path: str) -> dict:
              "hash": put(r.content), "rank": rank.get(r.head_hash, 1) - 0.5} for i, r in enumerate(f.revs, 1)]
     head_id = timeline[-1]["id"]
     points = sorted([{**p, "rank": i} for i, p in enumerate(timeline)] + revs, key=lambda p: p["rank"])
-    prev = f.prev
+    prev, cur = f.prev, f.cur
+    # by default the diff starts where the reviewer left off: chunks reviewed this round are not shown again
+    start = f"rev{cur.id}" if cur and not cur.complete else f"rev{prev.id}" if prev else "base"
     p = plugin_for(path)
     return {"path": path, "status": f.status, "lang": p.name if p else None, "binary": f.binary,
             "points": points, "contents": contents,
-            "default": [f"rev{prev.id}" if prev else "base", head_id],
+            "default": [start, head_id],
             "anchor_hash": put(f.anchor), "reviewed_hash": put(f.reviewed), "head_hash": head_hash,
             "base_hash": put(f.base), "pending": f.pending_ranges(), "has_revs": bool(f.revs)}
 
