@@ -132,7 +132,7 @@ export function CommentsDrawer() {
           <div key={path} className="dfile">
             <div className="dpath" title={path}>{'\u200E'}{path}{'\u200E'}</div>
             {cs.map((c) => (
-              <button key={c.id} className="dcard" onClick={() => { setActive(path, true) }}>
+              <button key={c.id} className="dcard" onClick={() => { setActive(path, true); if (c.line) set({ jumpTo: { path, line: c.line } }) }}>
                 <div className="comment-meta">
                   {c.line ? `L${c.line}` : 'file'} · <span className={`badge ${c.visibility}${c.state === 'published' ? ' published' : ''}`}>
                     {c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'}</span> · {ago(c.created_at)}

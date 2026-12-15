@@ -26,6 +26,7 @@ interface Store {
   reflowTick: number
   fitTick: number
   focusTick: number          // center graph on active node
+  jumpTo: { path: string; line: number } | null // a comment to show: the diff unfolds and centres its line
   fileTick: number           // bump to reload the open diff
   modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions'
   drawer: boolean
@@ -71,7 +72,7 @@ let toastId = 0
 
 export const useStore = create<Store>((set, get) => ({
   sid: null, st: null, active: null, busy: 0, toasts: [], comments: [], prefs: DEFAULT_PREFS,
-  sideBySide: readBool('sideBySide', true), wrap: readBool('wrap', false), selection: [], order: [], reflowTick: 0, fitTick: 0, focusTick: 0,
+  sideBySide: readBool('sideBySide', true), wrap: readBool('wrap', false), selection: [], order: [], reflowTick: 0, fitTick: 0, focusTick: 0, jumpTo: null,
   fileTick: 0, modal: null, drawer: false, banner: null, undoStack: [],
 
   set: (p) => set(p),

@@ -92,7 +92,8 @@ export function onKeyDown(e: KeyboardEvent) {
     return
   }
   const mod = e.metaKey || e.ctrlKey
-  const c = COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
+  // an empty code never matches: palette-only commands are bound to ''
+  const c = e.code && COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
   if (!c || (!s.sid && c.id !== 'theme')) return // only the theme toggle works outside a session
   if (typing(e) && !c.global) return
   if (s.modal && c.id !== s.modal && !['open', 'commands', 'help', 'quickwins', 'theme', 'undo'].includes(c.id)) return

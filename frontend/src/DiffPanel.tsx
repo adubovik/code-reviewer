@@ -113,6 +113,17 @@ export function DiffPanel() {
   const to = range && pts.get(range[1])
   // The left side is frozen while the file stays open on the same start point: reviewing a chunk updates the
   // review revision in place, and re-feeding Monaco new text would make the chunk vanish and drop its folding.
+  // a comment opened from the drawer may sit in a folded region (e.g. on lines already reviewed): show the whole
+  // file until the range or file changes, and centre the line
+  const jumpTo = useStore((s) => s.jumpTo)
+  const [unfold, setUnfold] = useState(false)
+  useEffect(() => setUnfold(false), [active, range?.[0], range?.[1]])
+  useEffect(() => {
+    if (!jumpTo || jumpTo.path !== active || !ready) return
+    setUnfold(true)
+    requestAnimationFrame(() => requestAnimationFrame(() => modRef.current?.revealLineInCenter(jumpTo.line)))
+    useStore.getState().set({ jumpTo: null })
+  }, [jumpTo, active, ready])
   const frozen = useRef<{ key: string; text: string } | null>(null)
   const fromKey = `${active}|${range?.[0]}`
   if (d && from?.hash && frozen.current?.key !== fromKey) frozen.current = { key: fromKey, text: d.contents[from.hash] ?? '' }
@@ -299,8 +310,8 @@ export function DiffPanel() {
   const diffOpts = useMemo(() => ({
     ...plainOpts, renderSideBySide: sideBySide, diffWordWrap: 'inherit' as const, originalEditable: false, ignoreTrimWhitespace: false,
     renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: 640, // inline only when really cramped
-    hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 5, revealLineCount: 20 },
-  }), [plainOpts, sideBySide])
+    hideUnchangedRegions: { enabled: !unfold, contextLineCount: 3, minimumLineCount: 5, revealLineCount: 20 },
+  }), [plainOpts, sideBySide, unfold])
 
   if (!active) return <EmptyDiff />
   if (!d || !range || !from || !to) return <div className="diff-panel"><div className="diff-empty">Loading…</div></div>
