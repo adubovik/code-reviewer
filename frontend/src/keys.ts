@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { diffCommands, nextUnreviewed } from './DiffPanel'
 import { useStore } from './store'
 import { typing } from './util'
@@ -30,6 +31,7 @@ export const COMMANDS: Cmd[] = [
     if (selection.length > 1) review(selection)
     else if (active) diffCommands.reviewFile?.()
   }),
+  cmd('undo', 'Undo last review', 'Z', { code: 'KeyZ', mod: true }, () => S().undo()),
   cmd('reviewHunk', 'Review current chunk', 'Enter', { code: 'Enter', mod: true, shift: true }, () => diffCommands.reviewHunk?.()),
   cmd('nextHunk', 'Next chunk', 'F7', { code: 'F7' }, () => diffCommands.nextHunk?.(), { code: 'KeyJ', alt: true }),
   cmd('prevHunk', 'Previous chunk', 'F7', { code: 'F7', shift: true }, () => diffCommands.prevHunk?.(), { code: 'KeyK', alt: true }),
@@ -71,6 +73,14 @@ export function toggleTheme() {
   try { localStorage.setItem('theme', t) } catch { /* ignore */ }
 }
 
+const watchTheme = (cb: () => void) => {
+  const obs = new MutationObserver(cb)
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  return () => obs.disconnect()
+}
+/** The current theme, re-rendering on every toggle (button, shortcut or palette). */
+export const useTheme = () => useSyncExternalStore(watchTheme, () => document.documentElement.dataset.theme)
+
 export function onKeyDown(e: KeyboardEvent) {
   const s = S()
   if (e.key === 'Escape') {
@@ -84,7 +94,7 @@ export function onKeyDown(e: KeyboardEvent) {
   const c = COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
   if (!c) return
   if (typing(e) && !c.global) return
-  if (s.modal && c.id !== s.modal && !['open', 'help', 'quickwins'].includes(c.id)) return
+  if (s.modal && c.id !== s.modal && !['open', 'help', 'quickwins', 'theme'].includes(c.id)) return
   e.preventDefault()
   e.stopPropagation()
   c.run()

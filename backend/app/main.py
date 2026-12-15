@@ -131,8 +131,9 @@ class HunkItems(BaseModel):
 
 @app.post("/api/sessions/{sid}/review")
 def review(sid: int, body: Paths):
+    undo = service.snapshot(sid, body.paths)
     service.review_files(sid, body.paths)
-    return {}
+    return {"undo": undo}
 
 
 @app.post("/api/sessions/{sid}/unreview")
@@ -143,7 +144,14 @@ def unreview(sid: int, body: Paths):
 
 @app.post("/api/sessions/{sid}/hunks")
 def hunks(sid: int, body: HunkItems):
+    undo = service.snapshot(sid, list(dict.fromkeys(i["path"] for i in body.items)))
     service.review_hunks(sid, body.items)
+    return {"undo": undo}
+
+
+@app.post("/api/sessions/{sid}/restore")
+def restore(sid: int, body: HunkItems):
+    service.restore_files(sid, body.items)
     return {}
 
 

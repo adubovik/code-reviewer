@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, type Category, type Comment, type FileInfo, type HunkAction, type SessionState } from './api'
+import { api, type Category, type Comment, type FileInfo, type HunkAction, type SessionState, type Snapshot } from './api'
 import { graphInfo } from './derive'
 
 export interface Toast { id: number; text: string; kind: 'error' | 'info'; action?: { label: string; run: () => void } }
@@ -29,6 +29,7 @@ interface Store {
   modal: null | 'open' | 'quickwins' | 'help' | 'sessions'
   drawer: boolean
   banner: string | null
+  undoStack: Snapshot[][]    // per review action, the files' state before it
 
   load(sid: number): Promise<void>
   refresh(): Promise<void>
@@ -37,6 +38,7 @@ interface Store {
   review(paths: string[]): Promise<void>
   unreview(paths: string[]): Promise<void>
   hunks(items: HunkAction[]): Promise<void>
+  undo(): Promise<void>
   loadComments(): Promise<void>
   toast(text: string, kind?: Toast['kind'], action?: Toast['action']): void
   run<T>(p: Promise<T>): Promise<T | undefined>
@@ -69,7 +71,7 @@ let toastId = 0
 export const useStore = create<Store>((set, get) => ({
   sid: null, st: null, active: null, busy: 0, toasts: [], comments: [], prefs: DEFAULT_PREFS,
   sideBySide: readBool('sideBySide', true), wrap: readBool('wrap', false), selection: [], order: [], reflowTick: 0, fitTick: 0, focusTick: 0,
-  fileTick: 0, modal: null, drawer: false, banner: null,
+  fileTick: 0, modal: null, drawer: false, banner: null, undoStack: [],
 
   set: (p) => set(p),
 
@@ -86,7 +88,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async load(sid) {
-    if (get().sid !== sid) set({ sid, st: null, prefs: readPrefs(sid), selection: [], comments: [], banner: null })
+    if (get().sid !== sid) set({ sid, st: null, prefs: readPrefs(sid), selection: [], comments: [], banner: null, undoStack: [] })
     const st = await get().run(api.state(sid))
     if (st && get().sid === sid) set({ st })
     get().loadComments()
@@ -123,7 +125,9 @@ export const useStore = create<Store>((set, get) => ({
 
   async review(paths) {
     const sid = get().sid!
-    if ((await get().run(api.review(sid, paths))) === undefined) return
+    const r = await get().run(api.review(sid, paths))
+    if (r === undefined) return
+    set((s) => ({ undoStack: [...s.undoStack, r.undo] }))
     await get().load(sid)
     set((s) => ({ fileTick: s.fileTick + 1 }))
   },
@@ -131,15 +135,30 @@ export const useStore = create<Store>((set, get) => ({
   async unreview(paths) {
     const sid = get().sid!
     if ((await get().run(api.unreview(sid, paths))) === undefined) return
+    // a revision is gone, so older snapshots of these files no longer describe what ⌘Z would undo
+    set((s) => ({ undoStack: s.undoStack.map((u) => u.filter((x) => !paths.includes(x.path))).filter((u) => u.length) }))
     await get().load(sid)
     set((s) => ({ fileTick: s.fileTick + 1 }))
   },
 
   async hunks(items) {
     const sid = get().sid!
-    if ((await get().run(api.hunks(sid, items))) === undefined) return
+    const r = await get().run(api.hunks(sid, items))
+    if (r === undefined) return
+    set((s) => ({ undoStack: [...s.undoStack, r.undo] }))
     await get().load(sid)
     set((s) => ({ fileTick: s.fileTick + 1 }))
+  },
+
+  async undo() {
+    const last = get().undoStack.at(-1)
+    if (!last) { get().toast('Nothing to undo', 'info'); return }
+    const sid = get().sid!
+    set((s) => ({ undoStack: s.undoStack.slice(0, -1) }))
+    if ((await get().run(api.restore(sid, last))) === undefined) return
+    await get().load(sid)
+    set((s) => ({ fileTick: s.fileTick + 1 }))
+    get().toast(`Undone: ${last.length === 1 ? last[0].path.split('/').pop() : `${last.length} files`}`, 'info')
   },
 
   async loadComments() {

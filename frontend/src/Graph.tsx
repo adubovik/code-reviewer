@@ -15,10 +15,15 @@ type Role = 'focus' | 'dep' | 'user' | 'dim' | null
 type FileNodeData = { f: FileInfo; active: boolean; cycle: boolean; read: boolean; role: Role; notes: number; level: number; depChanged: boolean }
 type FileNode = Node<FileNodeData, 'file'>
 
+/** "+12 −3"; a zero side is muted rather than green/red. */
+export function Delta({ a, r }: { a: number; r: number }) {
+  return <><span className={a ? 'add' : 'muted'}>+{fmt(a)}</span> <span className={r ? 'del' : 'muted'}>−{fmt(r)}</span></>
+}
+
 function Stat({ f, read }: { f: FileInfo; read: boolean }) {
   if (f.binary) return <span className="num muted">binary</span>
-  if (read && f.status !== 'invalidated') return <span className="num muted">{fmt(f.lines)} L</span>
-  return <span className="num"><span className="add">+{fmt(f.stat[0])}</span> <span className="del">−{fmt(f.stat[1])}</span></span>
+  if (read && f.status !== 'invalidated') return <span className="num muted">{fmt(f.lines)} lines</span>
+  return <span className="num"><Delta a={f.stat[0]} r={f.stat[1]} /></span>
 }
 
 export function ChangeBadge({ change }: { change: string }) {
@@ -55,10 +60,22 @@ const FileBox = memo(function FileBox({ data, selected }: NodeProps<FileNode>) {
   )
 })
 
-/** Cycle edges point right-to-left; arc them below the row so they never cross node boxes. */
-function BackEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd }: EdgeProps) {
-  const dip = Math.max(sourceY, targetY) + NH + 36
-  return <BaseEdge path={`M ${sourceX},${sourceY} C ${sourceX + 90},${dip} ${targetX - 90},${dip} ${targetX},${targetY}`} style={style} markerEnd={markerEnd} />
+/** Cycle edges point right-to-left; arc them through a free lane above or below every box they span (`data.lane`). */
+function BackEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd, data }: EdgeProps) {
+  const y = (sourceY + targetY) / 2
+  const c = y + ((data?.lane as number) - y) / 0.75 // a cubic with equal control heights peaks at 3/4 of the way
+  return <BaseEdge path={`M ${sourceX},${sourceY} C ${sourceX + 90},${c} ${targetX - 90},${c} ${targetX},${targetY}`} style={style} markerEnd={markerEnd} />
+}
+
+/** y of the closest free horizontal lane (above or below) across all boxes between columns a and b. */
+function freeLane(a: Pos, b: Pos, all: Iterable<Pos>): number {
+  const lo = Math.min(a.x, b.x) - 40
+  const hi = Math.max(a.x, b.x) + NW + 40
+  const span = [...all].filter((p) => p.x + NW > lo && p.x < hi)
+  const below = Math.max(...span.map((p) => p.y + NH)) + 20
+  const above = Math.min(...span.map((p) => p.y)) - 20
+  const y = (a.y + b.y) / 2 + NH / 2
+  return below - y <= y - above ? below : above
 }
 
 const nodeTypes = { file: FileBox }
@@ -166,20 +183,27 @@ function FlowGraph() {
       const a = posRef.current.get(e.from)
       const b = posRef.current.get(e.to)
       const on = kind === 'dep' || kind === 'user'
+      const back = !!a && !!b && a.x >= b.x
       return {
         id: `${e.from}>${e.to}`, source: e.from, target: e.to, selectable: false,
-        type: a && b && a.x >= b.x ? 'back' : 'default',
+        type: back ? 'back' : 'default', data: back ? { lane: freeLane(a, b, posRef.current.values()) } : undefined,
         style: { stroke: color, strokeWidth: on || e.cycle ? 1.75 : 1, strokeDasharray: e.cycle ? '4 3' : undefined, opacity: kind === 'dim' ? 0.18 : 1 },
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
       }
     })
   }, [st, visible, focus, posRef, order]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fit = () => {
+  const fit = (readable = false) => {
     // Fit the dependency graph itself; the grid of unconnected files (configs, templates…) stays reachable by scrolling.
     const connected = new Set(st?.edges.flatMap((e) => [e.from, e.to]))
     const target = nodes.filter((n) => connected.has(n.id))
-    rf.fitView({ nodes: target.length ? target : undefined, padding: 0.12, maxZoom: 1 })
+    if (!readable) { rf.fitView({ nodes: target.length ? target : undefined, padding: 0.12, maxZoom: 1 }); return }
+    // First view: never below a zoom where names are legible; if it doesn't fit, start at the top-left (dependencies first).
+    const b = rf.getNodesBounds(target.length ? target : nodes)
+    const { width, height } = document.querySelector('.graph-panel .react-flow')!.getBoundingClientRect()
+    const z = Math.min(1, Math.max(0.6, 0.88 * Math.min(width / b.width, height / b.height)))
+    const pos = (size: number, len: number, start: number) => (len * z <= size ? (size - len * z) / 2 : 24) - start * z
+    rf.setViewport({ x: pos(width, b.width, b.x), y: pos(height, b.height, b.y), zoom: z })
   }
 
   useEffect(() => {
@@ -189,7 +213,7 @@ function FlowGraph() {
         const a = useStore.getState().active
         const p = a && posRef.current.get(a)
         if (p) rf.setCenter(p.x + NW / 2, p.y + NH / 2, { zoom: 1 })
-        else fit()
+        else fit(true)
       }, 50)
     }
   }, [nodes.length]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -226,7 +250,8 @@ function FlowGraph() {
       <Panel position="bottom-left" className="graph-controls">
         <button className="icon-btn" title="Zoom in" aria-label="Zoom in" onClick={() => rf.zoomIn()}><Icon name="plus" /></button>
         <button className="icon-btn" title="Zoom out" aria-label="Zoom out" onClick={() => rf.zoomOut()}><Icon name="minus" /></button>
-        <button className="icon-btn" title="Fit to view (⌥0)" aria-label="Fit to view" onClick={fit}><Icon name="fit" /></button>
+        <button className="icon-btn" title="Fit to view (⌥0)" aria-label="Fit to view" onClick={() => fit()}><Icon name="fit" /></button>
+        <button className="icon-btn" title="Reflow graph (⌥⇧F)" aria-label="Reflow graph" onClick={() => set({ reflowTick: reflowTick + 1 })}><Icon name="reflow" /></button>
         <button className={`icon-btn${mini ? ' on' : ''}`} title={mini ? 'Hide minimap' : 'Show minimap'} aria-label="Minimap" aria-pressed={mini} onClick={toggleMini}><Icon name="map" /></button>
       </Panel>
       {mini && (
@@ -301,8 +326,7 @@ function LegendStrip() {
       <span className="sep" />
       <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-dep)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-dep)" /></svg>deps</span>
       <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-user)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-user)" /></svg>users</span>
-      <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-cycle)" strokeDasharray="3 2" /><path d="M14 1l5 3-5 3z" fill="var(--edge-cycle)" /></svg>cycle</span>
-      <span className="lg muted" title="Dependency level: L0 files depend on no other changed file">Ln = level</span>
+      {graphInfo(st).cycle.size > 0 && <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-cycle)" strokeDasharray="3 2" /><path d="M14 1l5 3-5 3z" fill="var(--edge-cycle)" /></svg>cycle</span>}
     </div>
   )
 }

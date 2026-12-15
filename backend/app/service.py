@@ -288,6 +288,43 @@ def _save(c, sid: int, f: FileState, content: str) -> None:
                   "VALUES (?,?,?,?,?,?,?)", (sid, f.path, k, complete, h(f.head), now(), now()))
 
 
+def snapshot(sid: int, paths: list[str]) -> list[dict]:
+    """Each file's review state this round (blob hash, None = not reviewed), for undo."""
+    ctx = load(sid)
+    return [{"path": p, "hash": h(f.cur.content) if f and f.cur else None} for p in paths for f in [ctx.files.get(p)]]
+
+
+def restore_files(sid: int, items: list[dict]) -> None:
+    """Undo: put each file back to a `snapshot()` taken before a review action."""
+    ctx = load(sid)
+    with db() as c:
+        for it in items:
+            f = ctx.files.get(it["path"])
+            if not f or f.head is None:
+                continue
+            if it["hash"] is None:
+                if f.cur:
+                    c.execute("DELETE FROM rev WHERE id=?", (f.cur.id,))
+            else:
+                row = c.execute("SELECT content FROM blob WHERE hash=?", (it["hash"],)).fetchone()
+                if row:
+                    _save(c, sid, f, row[0])
+
+
+def match_hunks(want: list, have: list) -> list:
+    """The `have` hunks meant by the client's `want` hunks (head-side ranges): overlapping ones, else the nearest
+    within 3 lines — Monaco and difflib can place the same pure deletion a line or two apart."""
+    out = []
+    for w in want:
+        hit = [hk for hk in have if overlaps((hk[2], hk[3]), (w[2], w[3]))]
+        if not hit and have:
+            gap = lambda hk: max(w[2] - hk[3], hk[2] - w[3])
+            near = min(have, key=gap)
+            hit = [near] if gap(near) <= 3 else []
+        out += [hk for hk in hit if hk not in out]
+    return out
+
+
 def review_files(sid: int, paths: list[str]) -> None:
     ctx = load(sid)
     with db() as c:
@@ -317,8 +354,7 @@ def review_hunks(sid: int, items: list[dict]) -> None:
             if (it["anchor_hash"], it["head_hash"]) != (h(anchor), h(head)):
                 raise git.GitError("The file changed since the diff was loaded — reload and try again")
             if it.get("action", "review") == "review":
-                todo = [hk for hk in hunks(reviewed, head)
-                        if any(overlaps((hk[2], hk[3]), (ms, me)) for _, _, ms, me in it["hunks"])]
+                todo = match_hunks(it["hunks"], hunks(reviewed, head))
                 new = take_hunks(reviewed, head, [((a, b), (x, y)) for a, b, x, y in todo])
             else:
                 eq = [op for op in difflib.SequenceMatcher(None, lines(reviewed), lines(head), autojunk=False)

@@ -63,4 +63,26 @@ service.review_files(sid, ["app/users.py"])
 assert next(f for f in service.state(sid)["files"] if f["path"] == "app/users.py")["revs"] == 2
 service.unreview_files(sid, ["app/users.py"])
 assert next(f for f in service.state(sid)["files"] if f["path"] == "app/users.py")["status"] == "invalidated"
+
+# a pure deletion the client placed one line off still finds the server's hunk; a far one doesn't
+assert service.match_hunks([[5, 7, 4, 4]], [(5, 7, 3, 3)]) == [(5, 7, 3, 3)]
+assert service.match_hunks([[5, 7, 9, 9]], [(5, 7, 3, 3)]) == []
+
+# undo = restore the snapshot taken before the action (chunk by chunk, not the whole round)
+d = service.file_detail(sid, "app/a.py")
+mk_a = lambda hk: [{"path": "app/a.py", "action": "review", "anchor_hash": d["anchor_hash"], "head_hash": d["head_hash"], "hunks": [list(hk)]}]
+a = lambda: next(f for f in service.state(sid)["files"] if f["path"] == "app/a.py")
+hs = service.hunks(d["contents"][d["anchor_hash"]], d["contents"][d["head_hash"]])
+before = service.snapshot(sid, ["app/a.py"])
+assert before == [{"path": "app/a.py", "hash": None}], before
+service.review_files(sid, ["app/a.py"])
+assert a()["status"] == "reviewed"
+service.restore_files(sid, before)
+assert a()["status"] == "pending" and a()["revs"] == 0, a()
+if len(hs) >= 2:
+    service.review_hunks(sid, mk_a(hs[0]))
+    mid = service.snapshot(sid, ["app/a.py"])
+    service.review_hunks(sid, mk_a(hs[1]))
+    service.restore_files(sid, mid)
+    assert a()["status"] == "partial", a()
 print("ok")

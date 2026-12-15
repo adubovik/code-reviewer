@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
+import { Delta } from './Graph'
 import { Icon } from './icons'
 import { COMMANDS } from './keys'
 import { reveal, useStore, visibleFiles } from './store'
-import { GLYPH, ago, fuzzy, splitPath } from './util'
+import { GLYPH, ago, fuzzy, matchPath, splitPath } from './util'
 
 function Highlight({ text, idx }: { text: string; idx: Set<number> }) {
   return <>{[...text].map((ch, i) => (idx.has(i) ? <b key={i} className="hl">{ch}</b> : ch))}</>
@@ -28,13 +29,10 @@ export function QuickOpen() {
     const files = st?.files ?? []
     if (!q) return files.slice(0, 50).map((f) => ({ key: f.path, f, idx: new Set<number>() }))
     return files
-      .map((f) => ({ f, m: fuzzy(q, f.path) }))
-      .filter((x) => x.m)
-      // prefer matches in the file name, then compact matches
-      .map((x) => ({ ...x, score: (x.m![0] >= f0(x.f.path) ? 0 : 1000) + (x.m![x.m!.length - 1] - x.m![0]) }))
+      .flatMap((f) => { const m = matchPath(q.trim(), f.path); return m ? [{ f, ...m }] : [] })
       .sort((a, b) => a.score - b.score)
       .slice(0, 50)
-      .map((x) => ({ key: x.f.path, f: x.f, idx: new Set(x.m!) }))
+      .map((x) => ({ key: x.f.path, f: x.f, idx: new Set(x.idx) }))
   }, [q, st, cmd])
 
   const choose = (k: number) => {
@@ -82,7 +80,7 @@ export function QuickOpen() {
                 <span className="pdir">{'\u200E'}<Highlight text={dir} idx={r.idx} />{'\u200E'}</span>
                 <span className="spacer" />
                 {!visible.has(f.path) && <span className="tag">hidden</span>}
-                <span className="num"><span className="add">+{f.stat[0]}</span> <span className="del">−{f.stat[1]}</span></span>
+                <span className="num"><Delta a={f.stat[0]} r={f.stat[1]} /></span>
               </div>
             )
           })}
@@ -92,8 +90,6 @@ export function QuickOpen() {
     </div>
   )
 }
-
-const f0 = (p: string) => p.lastIndexOf('/') + 1
 
 export function CommentsDrawer() {
   const st = useStore((s) => s.st)
@@ -168,12 +164,12 @@ export function CommentsDrawer() {
 
 const HELP: [string, string[], [string, string][]][] = [
   ['Navigate', ['open', 'nextFile', 'prevFile', 'nextHunk', 'prevHunk', 'sessions'], []],
-  ['Review', ['reviewFile', 'reviewHunk', 'quickwins', 'comment', 'comments'],
+  ['Review', ['reviewFile', 'reviewHunk', 'undo', 'quickwins', 'comment', 'comments'],
     [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number']]],
   ['Diff', ['inline', 'wrap', 'range'], []],
   ['Graph & filters', ['view', 'attention', 'reviewed', 'catMain', 'catTest', 'catDocs', 'catOther', 'reflow', 'fit', 'focus'],
     [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click']]],
-  ['App', ['refresh', 'theme', 'help'], []],
+  ['App', ['refresh', 'theme', 'help'], [['Close a dialog, clear the selection', 'Esc']]],
 ]
 
 /** "⌥⇧F" / "Ctrl+Alt+F" → one keycap per key. */

@@ -2,9 +2,9 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Category, type Session as S } from './api'
 import { DiffPanel, nextUnreviewed } from './DiffPanel'
-import { Graph } from './Graph'
+import { Delta, Graph } from './Graph'
 import { Icon, Logo } from './icons'
-import { COMMANDS, toggleTheme } from './keys'
+import { COMMANDS, toggleTheme, useTheme } from './keys'
 import { CommentsDrawer, Help, QuickOpen, Toasts, useAutoRefresh } from './Overlays'
 import { QuickWins } from './QuickWins'
 import { changeKind, useStore } from './store'
@@ -93,7 +93,7 @@ function Toolbar() {
   const st = useStore((s) => s.st)
   const comments = useStore((s) => s.comments)
   const busy = useStore((s) => s.busy)
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const theme = useTheme()
   const { set, refresh } = useStore.getState()
   const read = st?.session.kind === 'read'
 
@@ -115,7 +115,8 @@ function Toolbar() {
         <span className="bar"><i style={{ width: `${pct}%` }} /></span>
         <span className="num">{done}/{files.length} files · {pct}% of lines</span>
       </span>
-      <button className="btn primary" title={`Next ${read ? 'unread' : 'unreviewed'} file in dependency order (F8)`} onClick={() => nextUnreviewed(1)}>
+      <button className="btn primary" disabled={!!files.length && done === files.length}
+        title={done === files.length ? `All files ${read ? 'read' : 'reviewed'}` : `Next ${read ? 'unread' : 'unreviewed'} file in dependency order (F8)`} onClick={() => nextUnreviewed(1)}>
         Next <Icon name="next" size={14} />
       </button>
       <span className="divider" />
@@ -130,7 +131,7 @@ function Toolbar() {
       <button className="icon-btn" title={`Go to file (${keyOf('open')})`} aria-label="Go to file" onClick={() => set({ modal: 'open' })}><Icon name="search" /></button>
       <button className={`icon-btn${busy ? ' spin' : ''}`} title={`Check for new commits (${keyOf('refresh')})`} aria-label="Check for new commits" onClick={() => refresh()}><Icon name="refresh" /></button>
       <button className="icon-btn" title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme (${keyOf('theme')})`} aria-label="Toggle theme"
-        onClick={() => { toggleTheme(); setTheme(document.documentElement.dataset.theme) }}><Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
+        onClick={toggleTheme}><Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
       <button className="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => set({ modal: 'help' })}><Icon name="help" /></button>
     </header>
   )
@@ -190,8 +191,8 @@ function FilterBar() {
             title={`${c.label}: ${v.n} file${v.n === 1 ? '' : 's'} — click to show/hide, Alt+click to show only these`}
             onClick={(e) => (e.altKey ? solo(c.id) : setPrefs({ hiddenCats: toggle(prefs.hiddenCats, c.id) }))}>
             <span className={`dot cat-${c.id}`} />{c.label}
-            {read ? <span className="num">{fmt(v.lines)} L</span>
-              : <span className="num"><span className="add">+{fmt(v.a)}</span> <span className="del">−{fmt(v.r)}</span></span>}
+            {read ? <span className="num">{fmt(v.lines)} lines</span>
+              : <span className="num"><Delta a={v.a} r={v.r} /></span>}
           </button>
         )
       })}
@@ -233,9 +234,6 @@ function FilterBar() {
             onChange={(e) => { setPrefs({ spread: +e.target.value }); set({ reflowTick: useStore.getState().reflowTick + 1 }) }} />
         </label>
       )}
-      <button className="btn ghost" title={`Reflow graph (${keyOf('reflow')})`} onClick={() => set({ reflowTick: useStore.getState().reflowTick + 1 })}>
-        <Icon name="reflow" size={14} />Reflow
-      </button>
     </div>
   )
 }

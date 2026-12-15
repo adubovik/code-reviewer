@@ -81,6 +81,14 @@ def classify(old_code: list[str], new_code: list[str], is_import) -> tuple[str, 
     return ("rename", key)
 
 
+def is_rename(key: str, old: str, new: str) -> bool:
+    """A real rename swaps one name for another everywhere in the file: the old name is gone and the new one is new.
+    Rules out "String→var", swapped imports and API changes that merely line up token by token."""
+    pairs = [p.split("→") for p in key.split(", ")]
+    old_ids, new_ids = set(IDENT.findall(old)), set(IDENT.findall(new))
+    return len(pairs) == 1 and all(x not in new_ids and y not in old_ids for x, y in pairs)
+
+
 def quick_wins(path: str, old: str, new: str) -> list[dict]:
     plugin = plugin_for(path) or GENERIC
     old_code, new_code = plugin.code_lines(old), plugin.code_lines(new)
@@ -95,6 +103,8 @@ def quick_wins(path: str, old: str, new: str) -> list[dict]:
             kind = ("comments", "comments")
         else:
             kind = classify(oc, nc, plugin.is_import)
+            if kind and kind[0] == "rename" and not is_rename(kind[1], old, new):
+                kind = None
         if kind:
             res.append({"kind": kind[0], "key": kind[1], "hunk": [os_, oe, ms, me],
                         "old": "".join(old_l[os_:oe]), "new": "".join(new_l[ms:me])})
@@ -112,4 +122,8 @@ if __name__ == "__main__":
     qb = "def f(bar):\n    return bar\n\n\n# note!\nz = 1\n"
     kinds = {(q["kind"], q["key"]) for q in quick_wins("m.py", qa, qb)}
     assert kinds == {("rename", "foo→bar"), ("comments", "comments")}, kinds
+    # same token count, but not a rename: String is still used elsewhere
+    ja = "String a = x();\nString b = y();\n"
+    jb = "var a = x();\nString b = y();\n"
+    assert not any(q["kind"] == "rename" for q in quick_wins("A.java", ja, jb))
     print("ok")

@@ -2,8 +2,10 @@ import { DiffEditor, Editor, type Monaco } from '@monaco-editor/react'
 import type * as M from 'monaco-editor'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Comment, type FileDetail, type Hunk } from './api'
+import { Delta } from './Graph'
 import { Icon } from './icons'
 import { graphInfo } from './derive'
+import { useTheme } from './keys'
 import { changeKind, useStore } from './store'
 import { Timeline } from './Timeline'
 import { GLYPH, monacoLang, splitPath, statusLabel } from './util'
@@ -76,7 +78,7 @@ export function DiffPanel() {
   const [changes, setChanges] = useState<Hunk[]>([])
   const [cur, setCur] = useState(0)
   const [composer, setComposer] = useState<{ line: number | null; id?: number; body: string; visibility: string } | null>(null)
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const theme = useTheme()
   const [ready, setReady] = useState(false) // Monaco shows undecorated text until its first diff; cover it
   const modRef = useRef<Ed | null>(null)
   const origRef = useRef<Ed | null>(null)
@@ -84,12 +86,6 @@ export function DiffPanel() {
   const decoIds = useRef<M.editor.IEditorDecorationsCollection | null>(null)
   const zoneClicks = useRef(new Map<string, (e: MouseEvent) => void>())
   const chunkClick = useRef<(line: number) => void>(() => {})
-
-  useEffect(() => {
-    const obs = new MutationObserver(() => setTheme(document.documentElement.dataset.theme))
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => obs.disconnect()
-  }, [])
 
   useEffect(() => setReady(false), [active])
 
@@ -119,7 +115,22 @@ export function DiffPanel() {
   const plain = !!d && original === '' && modified !== '' && from?.kind === 'base'
   const fileComments = useMemo(() => comments.filter((c) => c.path === active), [comments, active])
 
-  const reviewed = useCallback((h: Hunk) => !!d && !d.pending.some((p) => overlaps(p, [h[2], h[3]])), [d])
+  // Chunks with unreviewed lines. Monaco and the server (difflib) can place the same pure deletion a line or two
+  // apart, so a pending range that overlaps no chunk belongs to the nearest one (the server matches the same way).
+  const pendingChunks = useMemo(() => {
+    const out = new Set<number>()
+    for (const p of d?.pending ?? []) {
+      const hit = changes.flatMap((h, i) => (overlaps(p, [h[2], h[3]]) ? [i] : []))
+      if (!hit.length && changes.length) {
+        const gap = (h: Hunk) => Math.max(p[0] - h[3], h[2] - p[1])
+        const i = changes.reduce((b, h, j) => (gap(h) < gap(changes[b]) ? j : b), 0)
+        if (gap(changes[i]) <= 3) hit.push(i)
+      }
+      hit.forEach((i) => out.add(i))
+    }
+    return out
+  }, [d, changes])
+  const reviewed = useCallback((i: number) => !!d && !pendingChunks.has(i), [d, pendingChunks])
 
   const act = useCallback((i: number, action: 'review' | 'unreview') => {
     if (!d || !active || !changes[i]) return
@@ -170,7 +181,7 @@ export function DiffPanel() {
     mod.updateOptions({ glyphMargin: chunks })
     const decos: M.editor.IModelDeltaDecoration[] = []
     if (chunks) changes.forEach((h, i) => {
-      const done = reviewed(h)
+      const done = reviewed(i)
       const line = glyphLine(h)
       const verb = read ? 'mark read' : 'review'
       decos.push({
@@ -186,7 +197,7 @@ export function DiffPanel() {
     })
     if (!decoIds.current) decoIds.current = mod.createDecorationsCollection(decos)
     else decoIds.current.set(decos)
-  }, [changes, d, reviewMode, plain, cur, reviewed, act, fileComments, atHead, sideBySide, read])
+  }, [changes, d, reviewMode, plain, cur, reviewed, act, fileComments, atHead, sideBySide, wrap, read])
 
   const onDiffMount = (editor: M.editor.IStandaloneDiffEditor, monaco: Monaco) => {
     modRef.current = editor.getModifiedEditor()
@@ -225,7 +236,7 @@ export function DiffPanel() {
   chunkClick.current = (line) => {
     if (!reviewMode) return
     const i = changes.findIndex((h) => glyphLine(h) === line)
-    if (i >= 0) { setCur(i); act(i, reviewed(changes[i]) ? 'unreview' : 'review') }
+    if (i >= 0) { setCur(i); act(i, reviewed(i) ? 'unreview' : 'review') }
   }
 
   // hunk navigation
@@ -241,7 +252,7 @@ export function DiffPanel() {
     diffCommands.prevHunk = () => reveal(Math.max(0, cur - 1))
     diffCommands.reviewHunk = () => {
       if (!reviewMode) return
-      const i = changes.findIndex((h, j) => j >= cur && !reviewed(h))
+      const i = changes.findIndex((_, j) => j >= cur && !reviewed(j))
       if (i >= 0) { act(i, 'review'); setCur(i) }
     }
     diffCommands.reviewFile = () => { if (active && atHead && d?.status !== 'reviewed') review([active]) }
@@ -252,15 +263,25 @@ export function DiffPanel() {
     diffCommands.resetRange = () => d && setRange(d.default)
   })
 
+  // Stable identity: @monaco-editor/react re-applies `options` whenever the object changes, which would reset the
+  // glyph margin the chunk effect turned on (e.g. on every theme toggle).
+  const plainOpts = useMemo(() => ({ ...EDITOR_OPTS, wordWrap: wrap ? 'on' as const : 'off' as const }), [wrap])
+  const diffOpts = useMemo(() => ({
+    ...plainOpts, renderSideBySide: sideBySide, diffWordWrap: 'inherit' as const, originalEditable: false, ignoreTrimWhitespace: false,
+    renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: false,
+    hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 5, revealLineCount: 20 },
+  }), [plainOpts, sideBySide])
+
   if (!active) return <EmptyDiff />
   if (!d || !range || !from || !to) return <div className="diff-panel"><div className="diff-empty">Loading…</div></div>
 
   const status = info?.status ?? d.status
   const [dir, name] = splitPath(active)
-  const left = reviewMode ? changes.filter((h) => !reviewed(h)) : changes // header counts what is still to review
-  const added = left.reduce((n, h) => n + h[3] - h[2], 0)
-  const removed = left.reduce((n, h) => n + h[1] - h[0], 0)
-  const done = changes.filter(reviewed).length
+  // In the default range the header shows the server's "left to review" (same as the graph node); elsewhere Monaco's diff.
+  const [added, removed] = reviewMode && info ? info.stat
+    : [changes.reduce((n, h) => n + h[3] - h[2], 0), changes.reduce((n, h) => n + h[1] - h[0], 0)]
+  const statsReady = (reviewMode && !!info) || ready
+  const done = changes.filter((_, i) => reviewed(i)).length
   const lang = monacoLang(active)
   const saveComment = async () => {
     if (!composer || !sid || !composer.body.trim()) return
@@ -280,9 +301,9 @@ export function DiffPanel() {
             <span className={`pill st-${status}`}>{GLYPH[status]} {status === 'partial' && reviewMode && changes.length ? `${done}/${changes.length} chunks` : statusLabel(status, read)}</span>
             {info && !read && <span className={`tagpill c-${changeKind(info.change)}`}>{CHANGE_TAG[changeKind(info.change)]}</span>}
             {info && <span className="tagpill">{CAT_LABEL[info.category]}</span>}
-            {!d.binary && (plain ? <span className="num muted">{modified.split('\n').length} lines</span>
+            {!d.binary && (plain ? <span className="num muted">{modified.split('\n').length - (modified.endsWith('\n') ? 1 : 0)} lines</span>
               : <span className="num" title={reviewMode ? 'Left to review in this file' : 'Changes in the selected range'}>
-                <span className="add">+{ready ? added : info?.stat[0] ?? 0}</span> <span className="del">−{ready ? removed : info?.stat[1] ?? 0}</span>
+                {statsReady ? <Delta a={added} r={removed} /> : <span className="muted">…</span>}
               </span>)}
           </div>
           <div className="dh-line sub" title={active}>
@@ -294,13 +315,13 @@ export function DiffPanel() {
         <span className="spacer" />
         {!plain && (
           <div className="seg" role="group" aria-label="Diff layout">
-            <button className={sideBySide ? 'on' : ''} title="Side by side (⌥I)" onClick={() => setSideBySide(true)}><Icon name="split" size={14} />Split</button>
-            <button className={!sideBySide ? 'on' : ''} title="Inline (⌥I)" onClick={() => setSideBySide(false)}><Icon name="inline" size={14} />Inline</button>
+            <button className={sideBySide ? 'on' : ''} title="Side by side (⌥I)" onClick={() => setSideBySide(true)}><Icon name="split" size={14} /><span className="lbl">Split</span></button>
+            <button className={!sideBySide ? 'on' : ''} title="Inline (⌥I)" onClick={() => setSideBySide(false)}><Icon name="inline" size={14} /><span className="lbl">Inline</span></button>
           </div>
         )}
         <button className={`btn ghost toggle${wrap ? ' on' : ''}`} aria-pressed={wrap} title="Toggle word wrap (⌥Z)" onClick={() => toggleWrap()}>Wrap</button>
-        <button className="btn ghost" title="Add a comment at the cursor (⌥C) — or click a line number" onClick={() => diffCommands.comment?.()}><Icon name="comment" size={14} />{read ? 'Note' : 'Comment'}</button>
-        {d.has_revs && <button className="btn ghost" title="Undo the latest review of this file" onClick={() => unreview([active])}><Icon name="undo" size={14} />Undo</button>}
+        <button className="btn ghost" title="Add a comment at the cursor (⌥C) — or click a line number" onClick={() => diffCommands.comment?.()}><Icon name="comment" size={14} /><span className="lbl">{read ? 'Note' : 'Comment'}</span></button>
+        {d.has_revs && <button className="btn ghost" title="Undo the latest review of this file" onClick={() => unreview([active])}><Icon name="undo" size={14} /><span className="lbl">Undo</span></button>}
         <button className="btn primary" disabled={!atHead || status === 'reviewed'}
           title={!atHead ? 'Move the right handle to head to review' : status === 'reviewed' ? 'Already reviewed' : `${read ? 'Mark read' : 'Mark reviewed'} (⌘↵)`}
           onClick={() => review([active])}>
@@ -345,15 +366,10 @@ export function DiffPanel() {
           <div className="diff-empty">Binary or very large file — the diff can't be shown. You can still {read ? 'mark it read' : 'review it'}.</div>
         ) : plain ? (
           <Editor key={`p:${active}`} value={modified} language={lang} theme={theme === 'light' ? 'cr-light' : 'cr-dark'}
-            options={{ ...EDITOR_OPTS, wordWrap: wrap ? 'on' : 'off' }} onMount={onPlainMount} />
+            options={plainOpts} onMount={onPlainMount} />
         ) : (
           <DiffEditor key={`d:${active}`} original={original} modified={modified} language={lang}
-            theme={theme === 'light' ? 'cr-light' : 'cr-dark'} onMount={onDiffMount}
-            options={{
-              ...EDITOR_OPTS, renderSideBySide: sideBySide, wordWrap: wrap ? 'on' : 'off', diffWordWrap: 'inherit', originalEditable: false, ignoreTrimWhitespace: false,
-              renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: false,
-              hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 5, revealLineCount: 20 },
-            }} />
+            theme={theme === 'light' ? 'cr-light' : 'cr-dark'} onMount={onDiffMount} options={diffOpts} />
         )}
       </div>
       <DepsBar path={active} />

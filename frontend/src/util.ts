@@ -55,3 +55,20 @@ export function fuzzy(q: string, text: string): number[] | null {
   for (let i = 0; i < tl.length && j < ql.length; i++) if (tl[i] === ql[j]) { idx.push(i); j++ }
   return j === ql.length ? idx : null
 }
+
+/** Quick-open match, lower score first: exact file name, name prefix, substring of the name, fuzzy in the name,
+ *  then anywhere in the path. Shorter names win ties. `idx` are character positions in `path` to highlight. */
+export function matchPath(q: string, path: string): { idx: number[]; score: number } | null {
+  const ql = q.toLowerCase()
+  const off = path.lastIndexOf('/') + 1
+  const name = path.slice(off).toLowerCase()
+  const run = (at: number) => [...ql].map((_, k) => at + k)
+  const at = name.indexOf(ql)
+  if (at >= 0) return { idx: run(off + at), score: (name.replace(/\.[^.]*$/, '') === ql ? 0 : at === 0 ? 1 : 2) * 1e4 + name.length }
+  const m = fuzzy(ql, name)
+  if (m) return { idx: m.map((i) => off + i), score: 3e4 + (m[m.length - 1] - m[0]) * 10 + name.length }
+  const pa = path.toLowerCase().indexOf(ql)
+  if (pa >= 0) return { idx: run(pa), score: 4e4 + path.length }
+  const f = fuzzy(ql, path)
+  return f && { idx: f, score: 5e4 + f[f.length - 1] - f[0] }
+}

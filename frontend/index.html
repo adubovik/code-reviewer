@@ -5,7 +5,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CodeReviewer</title>
-    <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'dark' } catch {}</script>
+    <script>try { document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') } catch {}</script>
   </head>
   <body>
     <div id="root"></div>

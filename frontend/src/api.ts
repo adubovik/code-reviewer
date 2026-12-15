@@ -104,6 +104,9 @@ export interface HunkAction {
   hunks: Hunk[]
 }
 
+/** A file's review state before an action (blob hash, null = not reviewed this round) — what ⌘Z restores. */
+export interface Snapshot { path: string; hash: string | null }
+
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, {
     method,
@@ -132,9 +135,10 @@ export const api = {
   state: (id: number) => req<SessionState>('GET', `${s(id)}/state`),
   refresh: (id: number) => req<SessionState>('POST', `${s(id)}/refresh`),
   file: (id: number, path: string) => req<FileDetail>('GET', `${s(id)}/file?path=${q(path)}`),
-  review: (id: number, paths: string[]) => req('POST', `${s(id)}/review`, { paths }),
+  review: (id: number, paths: string[]) => req<{ undo: Snapshot[] }>('POST', `${s(id)}/review`, { paths }),
   unreview: (id: number, paths: string[]) => req('POST', `${s(id)}/unreview`, { paths }),
-  hunks: (id: number, items: HunkAction[]) => req('POST', `${s(id)}/hunks`, { items }),
+  hunks: (id: number, items: HunkAction[]) => req<{ undo: Snapshot[] }>('POST', `${s(id)}/hunks`, { items }),
+  restore: (id: number, items: Snapshot[]) => req('POST', `${s(id)}/restore`, { items }),
   quickwins: (id: number) => req<QuickWinGroup[]>('GET', `${s(id)}/quickwins`),
   comments: (id: number) => req<Comment[]>('GET', `${s(id)}/comments`),
   addComment: (id: number, c: { path: string; line: number | null; body: string; visibility: string }) =>

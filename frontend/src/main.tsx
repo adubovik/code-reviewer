@@ -23,6 +23,10 @@ const calm = (dark: boolean) => ({
 })
 monaco.editor.defineTheme('cr-dark', { base: 'vs-dark', inherit: true, rules: [], colors: { 'editor.background': '#1e1e1e', ...calm(true) } })
 monaco.editor.defineTheme('cr-light', { base: 'vs', inherit: true, rules: [], colors: calm(false) })
+// Monaco's theme is global: follow the app theme even when no editor is mounted (quick-win snippets colorize with it).
+const syncTheme = () => monaco.editor.setTheme(document.documentElement.dataset.theme === 'light' ? 'cr-light' : 'cr-dark')
+syncTheme()
+new MutationObserver(syncTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

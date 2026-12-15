@@ -2,6 +2,7 @@ import { useMonaco } from '@monaco-editor/react'
 import { useEffect, useMemo, useState } from 'react'
 import { api, type HunkAction, type QuickWin, type QuickWinGroup } from './api'
 import { Icon } from './icons'
+import { useTheme } from './keys'
 import { useStore } from './store'
 import { GLYPH, monacoLang, splitPath } from './util'
 
@@ -223,6 +224,7 @@ function Tick({ items, onAct, what }: { items: QuickWin[]; onAct: (i: QuickWin[]
 /** Unified diff of one chunk, syntax-highlighted by Monaco's colorizer (no editor instance needed). */
 function ColorDiff({ item }: { item: QuickWin }) {
   const monaco = useMonaco()
+  const theme = useTheme() // token classes depend on the active Monaco theme
   const [html, setHtml] = useState<[string[], string[]] | null>(null)
   useEffect(() => {
     if (!monaco) return
@@ -230,7 +232,7 @@ function ColorDiff({ item }: { item: QuickWin }) {
     const split = (s: string) => s.split(/<br\/?>/).filter((_, i, a) => i < a.length - 1 || a[i] !== '')
     Promise.all([monaco.editor.colorize(item.old.replace(/\n$/, ''), lang, {}), monaco.editor.colorize(item.new.replace(/\n$/, ''), lang, {})])
       .then(([o, n]) => setHtml([item.old ? split(o) : [], item.new ? split(n) : []]))
-  }, [monaco, item])
+  }, [monaco, item, theme])
   const [os, , ms] = item.hunk
   if (!html) return <pre className="cdiff">{item.old}{item.new}</pre>
   return (

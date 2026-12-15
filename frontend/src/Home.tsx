@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Session } from './api'
 import { Icon, Logo } from './icons'
-import { toggleTheme } from './keys'
+import { toggleTheme, useTheme } from './keys'
 import { ago } from './util'
 
 type Refs = Awaited<ReturnType<typeof api.refs>>
@@ -9,6 +9,7 @@ type Refs = Awaited<ReturnType<typeof api.refs>>
 export function Home() {
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [filter, setFilter] = useState('')
+  const theme = useTheme()
   const reload = () => api.sessions().then(setSessions).catch(() => setSessions([]))
   useEffect(() => { reload(); document.title = 'CodeReviewer' }, [])
   const shown = (sessions ?? []).filter((s) => !filter || `${s.title} ${s.source}`.toLowerCase().includes(filter.toLowerCase()))
@@ -18,7 +19,8 @@ export function Home() {
       <header className="toolbar">
         <a href="#/" className="brand"><Logo /> CodeReviewer</a>
         <span className="spacer" />
-        <button className="icon-btn" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><Icon name="moon" /></button>
+        <button className="icon-btn" title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`} aria-label="Toggle theme" onClick={toggleTheme}>
+          <Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
       </header>
       <main className="home-main">
         <NewSession />
@@ -61,7 +63,8 @@ function NewSession() {
   const [head, setHead] = useState('')
   const [refs, setRefs] = useState<Refs | null>(null)
   const [loadingRefs, setLoadingRefs] = useState(false)
-  const [err, setErr] = useState('')
+  const [err, setErr] = useState('')       // starting the session failed
+  const [srcErr, setSrcErr] = useState('') // the repository couldn't be resolved
   const [busy, setBusy] = useState(false)
   const timer = useRef<number>(0)
   const isPr = /github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(source)
@@ -71,6 +74,7 @@ function NewSession() {
     clearTimeout(timer.current)
     setRefs(null)
     setErr('')
+    setSrcErr('')
     const src = source.trim()
     if (!src || !(/^(https?:\/\/)?github\.com\//.test(src) || /^[\w.-]+\/[\w.-]+$/.test(src) || src.startsWith('/') || src.startsWith('~'))) return
     const tree = src.match(/\/tree\/([^?#]+)/)
@@ -84,7 +88,7 @@ function NewSession() {
         if (!tree) setHead((h) => h || r.default)
         setBase((b) => b || (r.refs.includes('main') ? 'main' : r.refs.includes('master') ? 'master' : r.default))
       } catch (e) {
-        setErr((e as Error).message)
+        setSrcErr((e as Error).message)
       } finally {
         setLoadingRefs(false)
       }
@@ -106,6 +110,9 @@ function NewSession() {
   }
 
   const pr = refs?.pr ? refs.prs.find((p) => p.number === refs.pr) : null
+  const same = kind === 'review' && !isPr && !!base && base === (head || refs?.default)
+  const blocker = !source.trim() ? 'Enter a repository first' : srcErr ? 'Fix the repository first'
+    : kind === 'review' && !isPr && !base ? 'Choose a base branch' : same ? 'Base and head must differ' : ''
   return (
     <form className="card new-session" onSubmit={submit}>
       <div className="card-head"><h2>New session</h2></div>
@@ -119,10 +126,11 @@ function NewSession() {
       </div>
       <div className="field">
         <label htmlFor="src">Repository</label>
-        <input id="src" className="input" autoFocus value={source} onChange={(e) => setSource(e.target.value)} spellCheck={false}
+        <input id="src" className={`input${srcErr ? ' invalid' : ''}`} autoFocus value={source} onChange={(e) => setSource(e.target.value)} spellCheck={false}
+          aria-invalid={!!srcErr} aria-describedby="src-hint"
           placeholder="https://github.com/owner/repo/pull/123  ·  owner/repo  ·  /Users/you/code/repo" />
-        <span className="muted small">
-          {loadingRefs ? 'Fetching branches… (the first clone of a large repo can take a minute)' :
+        <span id="src-hint" className={srcErr ? 'error small' : 'muted small'} role={srcErr ? 'alert' : undefined}>
+          {srcErr ? srcErr : loadingRefs ? 'Fetching branches… (the first clone of a large repo can take a minute)' :
             pr ? <>PR #{pr.number}: <b>{pr.title}</b> · <code>{pr.baseRefName} ← {pr.headRefName}</code></> :
             refs ? `${refs.refs.length} branches found` : 'A GitHub PR or repo link, owner/repo, or an absolute path to a local git repo under your home folder.'}
         </span>
@@ -137,11 +145,12 @@ function NewSession() {
           )}
           <div className="field">
             <label htmlFor="head">{kind === 'review' ? 'Head (feature branch)' : 'Branch'}</label>
-            <input id="head" className="input mono" list="refs" value={head} onChange={(e) => setHead(e.target.value)} placeholder={refs?.default || 'branch'} spellCheck={false} />
+            <input id="head" className={`input mono${same ? ' invalid' : ''}`} aria-invalid={same} list="refs" value={head} onChange={(e) => setHead(e.target.value)} placeholder={refs?.default || 'branch'} spellCheck={false} />
           </div>
           <datalist id="refs">{refs?.refs.map((r) => <option key={r} value={r} />)}</datalist>
         </div>
       )}
+      {same && <p className="error small" role="alert">Base and head are the same branch — choose the feature branch as head.</p>}
       {!isPr && kind === 'review' && !!refs?.prs.length && (
         <div className="field">
           <label>Or pick an open PR</label>
@@ -157,7 +166,7 @@ function NewSession() {
       {err && <p className="error" role="alert">{err}</p>}
       <div className="form-foot">
         <span className="spacer" />
-        <button className="btn primary big" disabled={busy || !source.trim() || (kind === 'review' && !isPr && !base)}>
+        <button className="btn primary big" disabled={busy || !!blocker} title={blocker || undefined}>
           {busy ? 'Opening…' : 'Start session'} <kbd>↵</kbd>
         </button>
       </div>
