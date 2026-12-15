@@ -174,7 +174,11 @@ textarea { width: 100%; resize: vertical; }
 .node.active .node-name { font-weight: 700; }
 .node.r-dim:not(.selected):not(.active) { border-color: var(--border); }
 .node.r-dim:not(.selected):not(.active) .node-name { color: var(--fg-2); } /* dim with colour; opacity made metadata unreadable */
-.node.r-dim:not(.selected):not(.active) .cbadge, .node.r-dim:not(.selected):not(.active) .dot { opacity: .6; }
+.node.r-dim:not(.selected):not(.active) .dot { opacity: .6; } /* badges keep full colour: at .6 they fell below 3:1 */
+.react-flow__viewport-portal { z-index: -1; }
+.cluster-band { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 8px; background: color-mix(in srgb, var(--bg-active) 45%, transparent); }
+.cluster-band.alt { background: color-mix(in srgb, var(--bg-active) 20%, transparent); }
+.cluster-band span { position: absolute; top: 3px; left: 24px; font-size: 11px; color: var(--fg-3); white-space: nowrap; }
 .node.r-dep { border-color: var(--edge-dep); }
 .node.r-user { border-color: var(--edge-user); }
 .node.test { border-style: dashed; }
@@ -205,8 +209,7 @@ textarea { width: 100%; resize: vertical; }
 .diff-panel { container-type: inline-size; }
 @container (max-width: 900px) { .dh-line .tagpill { display: none; } }
 @container (max-width: 760px) { .diff-head .lbl { display: none; } }
-@container (max-width: 880px) { .dh-line .pill { display: none; } }
-@container (max-width: 640px) { .diff-foot .hint { display: none; } }
+@container (max-width: 640px) { .dh-line .pill, .diff-foot .hint { display: none; } }
 .dh-line.sub { gap: 4px; font-size: 11px; color: var(--fg-3); }
 .dh-path { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
 .tagpill { font-size: 11px; padding: 0 5px; border-radius: var(--r-2); color: var(--fg-2); background: var(--bg-active); white-space: nowrap; }

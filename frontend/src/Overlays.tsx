@@ -176,7 +176,7 @@ const HELP: [string, string[], [string, string][]][] = [
 
 /** "⌥⇧F" / "Ctrl+Alt+F" → one keycap per key. */
 export function Keys({ keys }: { keys: string }) {
-  return <span className="keys">{keys.match(/Ctrl\+|Alt\+|Shift\+|[⌘⌥⇧]|.+$/g)!.map((k, i) => <kbd key={i}>{k.replace(/\+$/, '')}</kbd>)}</span>
+  return <span className="keys">{(keys.match(/Ctrl\+|Alt\+|Shift\+|[⌘⌥⇧]|.+$/g) ?? []).map((k, i) => <kbd key={i}>{k.replace(/\+$/, '')}</kbd>)}</span>
 }
 
 export function Help() {

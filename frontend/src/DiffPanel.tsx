@@ -98,8 +98,9 @@ export function DiffPanel() {
     run(api.file(sid, active)).then((r) => {
       if (stale || !r) return
       setD((prev) => {
-        setRange((rg) => (prev?.path === r.path && rg && rg.every((id) => r.points.some((p) => p.id === id)) &&
-          (rg[0] !== prev.default[0] || rg[1] !== prev.default[1]) ? rg : r.default))
+        // the server's default (from the last review) applies when a file is opened; while it stays open, the range
+        // the user is in is kept, so a chunk just reviewed dims in place instead of vanishing
+        setRange((rg) => (prev?.path === r.path && rg && rg.every((id) => r.points.some((p) => p.id === id)) ? rg : r.default))
         if (prev?.path !== r.path) { setCur(0); setComposer(null) }
         return r
       })
@@ -110,10 +111,17 @@ export function DiffPanel() {
   const pts = useMemo(() => new Map(d?.points.map((p) => [p.id, p])), [d])
   const from = range && pts.get(range[0])
   const to = range && pts.get(range[1])
-  const original = (from?.hash && d?.contents[from.hash]) ?? ''
+  // The left side is frozen while the file stays open on the same start point: reviewing a chunk updates the
+  // review revision in place, and re-feeding Monaco new text would make the chunk vanish and drop its folding.
+  const frozen = useRef<{ key: string; text: string } | null>(null)
+  const fromKey = `${active}|${range?.[0]}`
+  if (d && from?.hash && frozen.current?.key !== fromKey) frozen.current = { key: fromKey, text: d.contents[from.hash] ?? '' }
+  const original = (frozen.current?.key === fromKey ? frozen.current.text : '') ?? ''
   const modified = (to?.hash && d?.contents[to.hash]) ?? ''
-  // chunks can be reviewed from the anchor (reviewed ones dimmed, click to undo) or from what's reviewed so far (default)
-  const reviewMode = !!d && !!from && !!to && (from.hash === d.anchor_hash || from.hash === d.reviewed_hash) && to.hash === d.head_hash
+  const lastRev = d && [...d.points].reverse().find((p) => p.kind === 'review')
+  // chunks can be reviewed from the anchor (reviewed ones dimmed, click to undo) or from the latest review (default)
+  const reviewMode = !!d && !!from && !!to && to.hash === d.head_hash &&
+    (from.hash === d.anchor_hash || from.hash === d.reviewed_hash || from.id === lastRev?.id)
   const atHead = !!d && to?.hash === d.head_hash
   const plain = !!d && original === '' && modified !== '' && from?.kind === 'base'
   const fileComments = useMemo(() => comments.filter((c) => c.path === active), [comments, active])
@@ -303,7 +311,9 @@ export function DiffPanel() {
   const [added, removed] = reviewMode && info ? info.stat
     : [changes.reduce((n, h) => n + h[3] - h[2], 0), changes.reduce((n, h) => n + h[1] - h[0], 0)]
   const statsReady = (reviewMode && !!info) || ready
-  const done = changes.filter((_, i) => reviewed(i)).length
+  // progress over the file's whole review (anchor → head), the same whichever range is on screen
+  const total = d.chunks
+  const done = Math.max(0, total - d.pending.length)
   const lang = monacoLang(active)
   const saveComment = async () => {
     if (!composer || !sid || !composer.body.trim()) return
@@ -325,7 +335,7 @@ export function DiffPanel() {
               : <span className="num" title={reviewMode ? 'Left to review in this file' : 'Changes in the selected range'}>
                 {statsReady ? <Delta a={added} r={removed} /> : <span className="muted">…</span>}
               </span>)}
-            <span className={`pill st-${status}`}>{GLYPH[status]} {status === 'partial' && reviewMode && changes.length ? `${done}/${changes.length} chunks` : statusLabel(status, read)}</span>
+            <span className={`pill st-${status}`}>{GLYPH[status]} {status === 'partial' && total ? `${done}/${total}` : statusLabel(status, read)}</span>
             {info && !read && <span className={`tagpill c-${changeKind(info.change)}`}>{CHANGE_TAG[changeKind(info.change)]}</span>}
             {info && <span className="tagpill">{CAT_LABEL[info.category]}</span>}
           </div>
@@ -391,14 +401,14 @@ export function DiffPanel() {
           <Editor key={`p:${active}`} value={modified} language={lang} theme={theme === 'light' ? 'cr-light' : 'cr-dark'}
             options={plainOpts} onMount={onPlainMount} />
         ) : (
-          <DiffEditor key={`d:${active}`} original={original} modified={modified} language={lang}
+          <DiffEditor key={`d:${active}:${range[0]}:${range[1]}`} /* a new range = fresh models, so Monaco re-folds */ original={original} modified={modified} language={lang}
             theme={theme === 'light' ? 'cr-light' : 'cr-dark'} onMount={onDiffMount} options={diffOpts} />
         )}
       </div>
       <DepsBar path={active} />
       {reviewMode && !plain && changes.length > 0 && (
         <div className="diff-foot">
-          <span>{done}/{changes.length} chunks {read ? 'read' : 'reviewed'}</span>
+          <span>{done}/{plural(total, 'chunk')} {read ? 'read' : 'reviewed'}</span>
           <span className="hint"><kbd>F7</kbd>/<kbd>⇧F7</kbd> chunks · click ○ or <kbd>⌘⇧↵</kbd> review chunk · <kbd>⌘↵</kbd> review file · <kbd>F8</kbd> next file</span>
         </div>
       )}

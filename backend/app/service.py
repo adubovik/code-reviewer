@@ -268,7 +268,8 @@ def file_detail(sid: int, path: str) -> dict:
             "points": points, "contents": contents,
             "default": [start, head_id],
             "anchor_hash": put(f.anchor), "reviewed_hash": put(f.reviewed), "head_hash": head_hash,
-            "base_hash": put(f.base), "pending": f.pending_ranges(), "has_revs": bool(f.revs)}
+            "base_hash": put(f.base), "pending": f.pending_ranges(), "has_revs": bool(f.revs),
+            "chunks": len(hunks(f.anchor or "", f.head or ""))}
 
 
 # ---------- review actions ----------

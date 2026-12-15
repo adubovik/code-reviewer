@@ -1,13 +1,13 @@
 import {
   Background, BackgroundVariant, BaseEdge, Handle, MarkerType, MiniMap, Panel, Position, ReactFlow, SelectionMode,
-  useNodesState, useReactFlow, type Edge as RFEdge, type EdgeProps, type Node, type NodeProps,
+  useNodesState, useReactFlow, ViewportPortal, type Edge as RFEdge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileInfo, Status } from './api'
 import { graphInfo } from './derive'
 import { Icon } from './icons'
-import { layout, NH, NW, type Pos } from './layout'
+import { layout, NH, NW, type Band, type Pos } from './layout'
 import { changeKind, useStore, visibleFiles } from './store'
 import { GLYPH, fmt, plural, splitPath, statusLabel } from './util'
 
@@ -60,6 +60,21 @@ const FileBox = memo(function FileBox({ data, selected }: NodeProps<FileNode>) {
   )
 })
 
+/** Experimental: a tinted, labelled strip behind each cluster's band (needs a spread ≥ 0.5 to form the bands). */
+function ClusterBands({ bands, posRef }: { bands: Band[]; posRef: { current: Map<string, Pos> } }) {
+  const right = Math.max(0, ...[...posRef.current.values()].map((p) => p.x)) + NW
+  return (
+    <ViewportPortal>
+      {bands.map((b, i) => (
+        <div key={i} className={`cluster-band${i % 2 ? ' alt' : ''}`}
+          style={{ transform: `translate(-24px, ${b.top - 20}px)`, width: right + 48, height: b.bottom - b.top + 28 }}>
+          <span>{b.label}</span>
+        </div>
+      ))}
+    </ViewportPortal>
+  )
+}
+
 /** Cycle edges point right-to-left; arc them through a free lane above or below every box they span (`data.lane`). */
 function BackEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd, data }: EdgeProps) {
   const y = (sourceY + targetY) / 2
@@ -90,14 +105,16 @@ function useLayout() {
   const reflowTick = useStore((s) => s.reflowTick)
   const visible = useMemo(() => visibleFiles(st, prefs), [st, prefs])
   const posRef = useRef<Map<string, Pos>>(new Map())
+  const bandsRef = useRef<Band[]>([])
   const lastReflow = useRef(-1)
   useEffect(() => {
     if (!st) return
     const paths = visible.map((f) => f.path)
     // Hiding keeps positions (gaps stay until Reflow); a node without a position (shown again) triggers a reflow.
     if (lastReflow.current !== reflowTick || paths.some((p) => !posRef.current.has(p))) {
-      const { pos, order } = layout(paths, st.edges, useStore.getState().prefs.spread)
+      const { pos, order, bands } = layout(paths, st.edges, useStore.getState().prefs.spread)
       posRef.current = pos
+      bandsRef.current = bands
       lastReflow.current = reflowTick
       useStore.getState().set({ order })
     } else {
@@ -105,7 +122,7 @@ function useLayout() {
       useStore.getState().set({ order: useStore.getState().order.filter((p) => shown.has(p)) })
     }
   }, [st, visible, reflowTick])
-  return { st, visible, posRef }
+  return { st, visible, posRef, bandsRef }
 }
 
 export function Graph() {
@@ -119,7 +136,8 @@ export function Graph() {
 }
 
 function FlowGraph() {
-  const { st, visible, posRef } = useLayout()
+  const { st, visible, posRef, bandsRef } = useLayout()
+  const showBands = useStore((s) => s.prefs.bands)
   const active = useStore((s) => s.active)
   const fitTick = useStore((s) => s.fitTick)
   const focusTick = useStore((s) => s.focusTick)
@@ -197,15 +215,14 @@ function FlowGraph() {
     // Fit the dependency graph itself; the grid of unconnected files (configs, templates…) stays reachable by scrolling.
     const connected = new Set(st?.edges.flatMap((e) => [e.from, e.to]))
     const target = nodes.filter((n) => connected.has(n.id))
-    if (!readable) { rf.fitView({ nodes: target.length ? target : undefined, padding: 0.12, maxZoom: 1 }); return }
     // First view: everything if it stays legible (zoom ≥ 0.6), else the dependency graph; top-aligned, clear of the
     // zoom controls on the left, and starting at the left (dependencies first) when it doesn't fit.
     const { width, height } = document.querySelector('.graph-panel .react-flow')!.getBoundingClientRect()
     const L = 56, T = 24
     const zoomFor = (b: { width: number; height: number }) => Math.min(1, ((width - L - 16) / b.width), (height - 2 * T) / b.height)
     const all = rf.getNodesBounds(nodes)
-    const b = zoomFor(all) >= 0.6 || !target.length ? all : rf.getNodesBounds(target)
-    const z = Math.max(0.6, zoomFor(b))
+    const b = !target.length || (readable && zoomFor(all) >= 0.6) ? all : rf.getNodesBounds(target)
+    const z = readable ? Math.max(0.6, zoomFor(b)) : zoomFor(b) // Fit (⌥0) shows the whole dependency graph, however small
     const x = b.width * z <= width - L ? L + (width - L - b.width * z) / 2 : L
     rf.setViewport({ x: x - b.x * z, y: T - b.y * z, zoom: z })
   }
@@ -253,6 +270,7 @@ function FlowGraph() {
       proOptions={{ hideAttribution: true }} deleteKeyCode={null}
     >
       <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--border-strong)" />
+      {showBands && <ClusterBands bands={bandsRef.current} posRef={posRef} />}
       {visible.length === 0 && <EmptyFilters />}
       <SelectionBar />
       <Panel position="bottom-left" className="graph-controls">

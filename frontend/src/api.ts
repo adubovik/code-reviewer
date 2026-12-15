@@ -17,6 +17,7 @@ export interface Session {
   opened_at: number
   fetched_at: number | null
   reviewed_files?: number
+  partial_files?: number
 }
 
 export interface FileInfo {
@@ -64,6 +65,7 @@ export interface FileDetail {
   default: [string, string]
   anchor_hash: string
   reviewed_hash: string
+  chunks: number            // anchor → head chunks: the file's whole review, whatever range is shown
   head_hash: string
   base_hash: string
   pending: [number, number][]

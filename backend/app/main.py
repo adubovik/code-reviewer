@@ -33,9 +33,13 @@ class NewSession(BaseModel):
 def list_sessions():
     with db() as c:
         rows = c.execute("SELECT * FROM session ORDER BY opened_at DESC").fetchall()
-        counts = {r["session_id"]: r["n"] for r in c.execute(
-            "SELECT session_id, count(DISTINCT path) n FROM rev GROUP BY session_id")}
-    return [{**service.public_session(dict(r)), "reviewed_files": counts.get(r["id"], 0)} for r in rows]
+        # a file's latest revision says whether it's fully reviewed or still in progress
+        # ponytail: ignores invalidation by newer commits (needs git per session); the session view has the exact count
+        counts = {r["session_id"]: (r["done"], r["partial"]) for r in c.execute(
+            "SELECT session_id, sum(complete) done, sum(1 - complete) partial FROM rev r "
+            "WHERE id = (SELECT max(id) FROM rev WHERE session_id = r.session_id AND path = r.path) GROUP BY session_id")}
+    return [{**service.public_session(dict(r)), "reviewed_files": counts.get(r["id"], (0, 0))[0],
+             "partial_files": counts.get(r["id"], (0, 0))[1]} for r in rows]
 
 
 @app.post("/api/sessions")

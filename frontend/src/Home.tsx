@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Session } from './api'
 import { Icon, Logo } from './icons'
 import { toggleTheme, useTheme } from './keys'
-import { ago } from './util'
+import { ago, plural } from './util'
 
 type Refs = Awaited<ReturnType<typeof api.refs>>
 
@@ -40,7 +40,7 @@ export function Home() {
                     <span className="stitle" title={s.title}>{s.title}</span>
                     <span className="sref">{s.kind === 'review' ? `${s.base_ref} ← ${s.head_ref.replace(/^refs\/pull\/(\d+)\/head$/, '#$1')}` : s.head_ref}</span>
                   </span>
-                  <span className="muted">{s.reviewed_files} file{s.reviewed_files === 1 ? '' : 's'} {s.kind === 'read' ? 'read' : 'reviewed'}</span>
+                  <span className="muted">{plural(s.reviewed_files ?? 0, 'file')} {s.kind === 'read' ? 'read' : 'reviewed'}{s.partial_files ? ` · ${s.partial_files} in progress` : ''}</span>
                   <span className="muted">{ago(s.opened_at)}</span>
                 </a>
                 <button className="icon-btn" title="Delete session" aria-label={`Delete session ${s.title}`}

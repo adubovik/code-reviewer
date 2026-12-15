@@ -41,6 +41,8 @@ export function clusters(paths: string[], edges: Edge[]): Map<string, number> {
 }
 
 export type Pos = { x: number; y: number }
+/** A cluster's horizontal band (graph coordinates), drawn behind its files once the spread separates them. */
+export type Band = { top: number; bottom: number; label: string }
 
 /** Longest dependency chain under each file, ignoring edges that close a cycle. L0 = depends on nothing. */
 export function levels(paths: string[], edges: Edge[]): Map<string, number> {
@@ -106,12 +108,13 @@ export function columns(paths: string[], edges: Edge[]): Map<string, number> {
  *  (FAULT·spread) — so a larger spread shows where the change splits into independent parts. Both layouts keep
  *  the same in-column order and ≥ GAP between boxes, so every blend is overlap-free.
  *  Files without edges go in a path-sorted grid below. */
-export function layout(paths: string[], edges: Edge[], spread = 0.5): { pos: Map<string, Pos>; order: string[] } {
+export function layout(paths: string[], edges: Edge[], spread = 0.5): { pos: Map<string, Pos>; order: string[]; bands: Band[] } {
   const set = new Set(paths)
   const es = edges.filter((e) => set.has(e.from) && set.has(e.to) && e.from !== e.to)
   const connected = new Set(es.flatMap((e) => [e.from, e.to]))
   const sorted = [...paths].sort()
   const pos = new Map<string, Pos>()
+  const bands: Band[] = []
   let width = 4 * (NW + GAP)
   let bottom = 0
   if (connected.size) {
@@ -126,6 +129,21 @@ export function layout(paths: string[], edges: Edge[], spread = 0.5): { pos: Map
     const nbrs = (p: string) => [...(deps.get(p) || []), ...(users.get(p) || [])]
     const sig = new Map([...connected].map((p) => [p, `${[...(deps.get(p) || [])].sort()}|${[...(users.get(p) || [])].sort()}`]))
     const cluster = clusters(sorted.filter((p) => connected.has(p)), es)
+    // a band per 2-3 files is noise: fold small clusters into the big one they share the most imports with
+    const size = new Map<number, number>()
+    for (const c of cluster.values()) size.set(c, (size.get(c) || 0) + 1)
+    // (repeated, so a file linked only to other small clusters still ends up in a big one)
+    for (let moved = true, pass = 0; moved && pass < 5; pass++) {
+      moved = false
+      for (const [p, c] of [...cluster]) {
+        if (size.get(c)! > 3) continue
+        const links = new Map<number, number>()
+        for (const q of nbrs(p)) { const k = cluster.get(q)!; if (k !== c && size.get(k)! >= size.get(c)!) links.set(k, (links.get(k) || 0) + 1) }
+        const to = [...links].sort((a, b) => b[1] - a[1] || size.get(b[0])! - size.get(a[0])! || a[0] - b[0])[0]?.[0]
+        if (to === undefined) continue
+        cluster.set(p, to); size.set(c, size.get(c)! - 1); size.set(to, size.get(to)! + 1); moved = true
+      }
+    }
     const col = columns(sorted.filter((p) => connected.has(p)), es)
     const cols: string[][] = []
     for (const p of sorted) if (connected.has(p)) (cols[col.get(p)!] ||= []).push(p)
@@ -211,10 +229,20 @@ export function layout(paths: string[], edges: Edge[], spread = 0.5): { pos: Map
         mine.forEach((p, k) => banded.set(p, bandTop.get(c)! + ((rows.get(c)! - mine.length) / 2 + k) * STEP - h / 2))
       }
     }
-    const b = Math.min(spread, 1)
+    const b = Math.min(2 * spread, 1) // bands are fully formed at 0.5; beyond that only the fault lines widen
     cols.forEach((col, c) => col.forEach((p) => pos.set(p, { x: c * (NW + COL_GAP), y: compact.get(p)! + b * (banded.get(p)! - compact.get(p)!) })))
+    if (b === 1 && order.length > 1) {
+      const deg = (p: string) => nbrs(p).length
+      for (const c of order) {
+        const mine = [...cluster].filter(([, k]) => k === c).map(([p]) => p)
+        const hub = mine.reduce((a, p) => (deg(p) > deg(a) ? p : a))
+        bands.push({ top: banded.get(mine.reduce((a, p) => (banded.get(p)! < banded.get(a)! ? p : a)))!, bottom: 0, label: `${hub.split('/').pop()} · ${mine.length} file${mine.length > 1 ? 's' : ''}` })
+        bands[bands.length - 1].bottom = Math.max(...mine.map((p) => banded.get(p)!)) + NH
+      }
+    }
     const top = Math.min(...[...pos.values()].map((v) => v.y))
     for (const v of pos.values()) v.y = Math.round(v.y - top)
+    for (const band of bands) { band.top = Math.round(band.top - top); band.bottom = Math.round(band.bottom - top) }
     const xs = [...pos.values()]
     width = Math.max(width, Math.max(...xs.map((v) => v.x)) + NW)
     bottom = Math.max(...xs.map((v) => v.y)) + NH + 40
@@ -228,5 +256,5 @@ export function layout(paths: string[], edges: Edge[], spread = 0.5): { pos: Map
     order.push(p)
     i++
   }
-  return { pos, order }
+  return { pos, order, bands }
 }

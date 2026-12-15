@@ -7,7 +7,8 @@ export interface Toast { id: number; text: string; kind: 'error' | 'info'; actio
 interface UiPrefs {
   hiddenCats: Category[]; showReviewed: boolean; hiddenPaths: string[]; split: number
   hiddenChanges: string[]; attention: boolean; pathFilter: string; view: 'graph' | 'list'
-  spread: number             // graph vertical spread: 0 packed … 1 pulled toward neighbours … 3 stretched ×3
+  spread: number             // graph spread: 0 packed … 0.5 one band per cluster … 3 bands far apart
+  bands: boolean             // experimental: draw the cluster bands
 }
 
 interface Store {
@@ -46,7 +47,7 @@ interface Store {
 }
 
 const DEFAULT_PREFS: UiPrefs = {
-  hiddenCats: [], showReviewed: true, hiddenPaths: [], split: 0.42, hiddenChanges: [], attention: false, pathFilter: '', view: 'graph', spread: 0.5,
+  hiddenCats: [], showReviewed: true, hiddenPaths: [], split: 0.42, hiddenChanges: [], attention: false, pathFilter: '', view: 'graph', spread: 0.5, bands: false,
 }
 
 function readPrefs(sid: number): UiPrefs {
