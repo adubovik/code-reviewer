@@ -227,8 +227,7 @@ export function DiffPanel() {
         },
       })
       const span = h[3] > h[2] ? { startLineNumber: h[2] + 1, endLineNumber: h[3] } : { startLineNumber: line, endLineNumber: line }
-      if (done && h[3] > h[2]) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, inlineClassName: 'cr-reviewed-text', marginClassName: 'cr-reviewed-gutter' } })
-      if (i === cur) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, marginClassName: 'cr-current-gutter' } })
+      if (done && h[3] > h[2]) decos.push({ range: { ...span, startColumn: 1, endColumn: 1 }, options: { isWholeLine: true, inlineClassName: 'cr-reviewed-text' } })
     })
     if (!decoIds.current) decoIds.current = mod.createDecorationsCollection(decos)
     else decoIds.current.set(decos)

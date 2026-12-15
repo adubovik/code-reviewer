@@ -258,10 +258,8 @@ textarea { width: 100%; resize: vertical; }
 .cr-chunk.current::before { box-shadow: inset 0 0 0 2px var(--accent); }
 .cr-chunk.done::before { content: '✓'; width: auto; height: auto; box-shadow: none; background: none; color: var(--st-reviewed); font: 700 12px var(--font-ui); }
 .cr-chunk.done:hover::before { content: '↺'; color: var(--fg-2); }
+.cr-chunk.done.current::before { color: var(--accent); } /* the ○/✓ is the only current-chunk marker */
 .cr-reviewed-text { opacity: .45; }
-/* chunk markers: a bar on the editor's left edge (beside the ○/✓ buttons), never between a line number and its +/− */
-.cr-reviewed-gutter { box-shadow: inset 3px 0 0 var(--st-reviewed); }
-.cr-current-gutter { box-shadow: inset 3px 0 0 var(--accent); }
 .monaco-editor .cldr.insert-sign, .monaco-editor .cldr.delete-sign { justify-content: center; } /* Monaco lays the sign out as a flex box */
 .monaco-editor .view-zones { pointer-events: auto; }
 .comment-zone { padding: 4px 8px 4px 40px; font-family: var(--font-ui); }
