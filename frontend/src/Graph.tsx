@@ -268,6 +268,7 @@ function FlowGraph() {
       multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
       minZoom={0.05} maxZoom={2.5} onlyRenderVisibleElements ariaLabelConfig={ARIA}
       proOptions={{ hideAttribution: true }} deleteKeyCode={null}
+      elevateEdgesOnSelect={false} // edges stay under the boxes (whose translucent fill dims them), even the open file's
     >
       <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--border-strong)" />
       {showBands && <ClusterBands bands={bandsRef.current} posRef={posRef} />}
