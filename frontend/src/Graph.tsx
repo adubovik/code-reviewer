@@ -75,8 +75,11 @@ function ClusterBands({ bands, posRef }: { bands: Band[]; posRef: { current: Map
   )
 }
 
-function CableEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd }: EdgeProps) {
-  return <BaseEdge path={cablePath(sourceX, sourceY, targetX, targetY)} style={style} markerEnd={markerEnd} />
+/** A bundled edge, tied with the rest of its bundle at `data.tie` (see `cablePath`). */
+function CableEdge({ sourceX, sourceY, targetX, targetY, style, markerEnd, data }: EdgeProps) {
+  const tie = data?.tie as { x: number; y: number } | undefined
+  const path = tie ? cablePath(sourceX, sourceY, targetX, targetY, tie) : curvePath(sourceX, sourceY, targetX, targetY)
+  return <BaseEdge path={path} style={style} markerEnd={markerEnd} />
 }
 
 /** Forward edges. The stock bezier pulls its handles out by only half the horizontal gap, so an edge from far above
@@ -205,6 +208,28 @@ function FlowGraph() {
     })
   }, [visible, active, info, read, roles, notes, setNodes, reflowTick, posRef, order])
 
+  // Cable ties: forward edges between the same two columns form a bundle, tied halfway between the columns at the mean
+  // height of their midpoints. Computed once per layout, not per hover.
+  const ties = useMemo(() => {
+    const tie = new Map<string, { x: number; y: number }>()
+    if (!st || !cables) return tie
+    const shown = new Set(visible.map((f) => f.path))
+    const groups = new Map<string, { ids: string[]; x: number; ys: number[] }>()
+    for (const e of st.edges) {
+      const a = posRef.current.get(e.from), b = posRef.current.get(e.to)
+      if (!a || !b || a.x >= b.x || !shown.has(e.from) || !shown.has(e.to)) continue
+      const g = groups.get(`${a.x}>${b.x}`) ?? { ids: [], x: (a.x + NW + b.x) / 2, ys: [] }
+      g.ids.push(`${e.from}>${e.to}`)
+      g.ys.push((a.y + b.y) / 2 + NH / 2)
+      groups.set(`${a.x}>${b.x}`, g)
+    }
+    for (const g of groups.values()) {
+      const y = g.ys.reduce((s, v) => s + v) / g.ys.length
+      for (const id of g.ids) tie.set(id, { x: g.x, y })
+    }
+    return tie
+  }, [st, visible, posRef, order, cables]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const edges: RFEdge[] = useMemo(() => {
     if (!st) return []
     const shown = new Set(visible.map((f) => f.path))
@@ -217,14 +242,15 @@ function FlowGraph() {
       const back = !!a && !!b && a.x >= b.x
       return {
         id: `${e.from}>${e.to}`, source: e.from, target: e.to, selectable: false,
-        type: back ? 'back' : cables ? 'cable' : 'fwd', on, data: back ? { lane: freeLane(a, b, posRef.current.values()) } : undefined,
+        type: back ? 'back' : cables ? 'cable' : 'fwd', on,
+        data: back ? { lane: freeLane(a, b, posRef.current.values()) } : { tie: ties.get(`${e.from}>${e.to}`) },
         style: { stroke: color, strokeWidth: on || e.cycle ? 1.75 : 1, strokeDasharray: e.cycle ? '4 3' : undefined, opacity: kind === 'dim' ? 0.18 : 1 },
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color },
       }
     })
-    // the open/hovered file's edges last, so they're drawn over the shared cables they run along
+    // the open/hovered file's edges last, so they're drawn over the bundles they run along
     return [...out.filter((e) => !e.on), ...out.filter((e) => e.on)].map(({ on: _, ...e }) => e)
-  }, [st, visible, focus, posRef, order, cables]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st, visible, focus, posRef, order, cables, ties]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = (readable = false) => {
     // Fit the dependency graph itself; the grid of unconnected files (configs, templates…) stays reachable by scrolling.

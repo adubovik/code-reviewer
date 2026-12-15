@@ -48,23 +48,31 @@ export function curvePath(sx: number, sy: number, tx: number, ty: number): strin
   return `M ${sx},${sy} C ${sx + off},${sy} ${tx - off},${ty} ${tx},${ty}`
 }
 
-const ARC = 0.5523 // cubic handle length for a quarter circle/ellipse
+const BETA = 0.85 // how strongly an edge is pulled to its bundle's tie point: 0 = no bundling, 1 = through the tie
 
-/** Cable routing ("bundled" edges). Every edge headed into a column shares one vertical lane in the middle of the gap
- *  before it: an edge sweeps out of its source in a quarter-ellipse that meets the lane tangentially (so edges merge
- *  into the cable without corners), rides the lane, and peels off into its target with a small quarter circle and a
- *  short straight stub, so the arrowhead sits on the shaft. Nearly level edges skip the lane. */
-export function cablePath(sx: number, sy: number, tx: number, ty: number): string {
-  const R = 10 // the peel-off radius; the rest of the half-gap is the stub under the arrowhead
-  const gx = tx - COL_GAP / 2
-  const dx = gx - sx
-  const dy = ty - sy
-  const s = Math.sign(dy)
-  if (Math.abs(dy) < 3 * R || dx < 1) return curvePath(sx, sy, tx, ty)
-  const h = Math.min(Math.abs(dy) - R, Math.max(dx, 3 * R)) // height of the sweep into the lane
-  const jy = sy + s * h
-  return `M ${sx},${sy} C ${sx + ARC * dx},${sy} ${gx},${jy - s * ARC * h} ${gx},${jy} V ${ty - s * R} ` +
-    `C ${gx},${ty - s * R * (1 - ARC)} ${gx + R * (1 - ARC)},${ty} ${gx + R},${ty} H ${tx}`
+/** A bundled edge: a cubic B-spline (smooth everywhere, no corners) from the source through a tie point shared by the
+ *  edges of its bundle to the target. The spline leaves and arrives level, so the arrowhead sits on the shaft, and
+ *  bends gradually over the whole run instead of at the ends. The tie is straightened toward the edge's own midpoint by
+ *  `BETA` (Holten's bundling strength), so bundles are soft and edges stay apart where they fan out. */
+export function cablePath(sx: number, sy: number, tx: number, ty: number, tie: { x: number; y: number }): string {
+  if (tx - sx <= COL_GAP + 1) return curvePath(sx, sy, tx, ty) // adjacent columns: one gap, nothing to bundle in it
+  const d = Math.min((tx - sx) / 3, 160) // how far the spline keeps level at each end
+  // the tie's height is clamped to the edge's own span: a monotone control polygon gives a monotone curve (no hooks)
+  const ty0 = Math.min(Math.max(tie.y, Math.min(sy, ty)), Math.max(sy, ty))
+  const m = { x: BETA * tie.x + (1 - BETA) * (sx + tx) / 2, y: BETA * ty0 + (1 - BETA) * (sy + ty) / 2 }
+  const S = { x: sx, y: sy }, T = { x: tx, y: ty }
+  const q = [S, S, S, { x: sx + d, y: sy }, m, { x: tx - d, y: ty }, T, T, T] // ends tripled: the spline starts on S, ends on T
+  const mix = (ws: number[], ps: { x: number; y: number }[]) => {
+    const w = ws.reduce((x, y) => x + y)
+    const c = (k: 'x' | 'y') => Math.round(ps.reduce((acc, pt, i) => acc + ws[i] * pt[k], 0) / w * 10) / 10
+    return `${c('x')},${c('y')}`
+  }
+  let path = `M ${sx},${sy}`
+  for (let i = 1; i + 2 < q.length; i++) { // each uniform B-spline segment as a Bézier
+    const [p1, p2, p3] = [q[i], q[i + 1], q[i + 2]]
+    path += ` C ${mix([2, 1], [p1, p2])} ${mix([1, 2], [p1, p2])} ${mix([1, 4, 1], [p1, p2, p3])}`
+  }
+  return path
 }
 /** A cluster's horizontal band (graph coordinates), drawn behind its files once the spread separates them. */
 export type Band = { top: number; bottom: number; label: string }
