@@ -171,12 +171,45 @@ const HELP: [string, string[], [string, string][]][] = [
   ['Diff', ['inline', 'wrap', 'range'], []],
   ['Graph & filters', ['view', 'attention', 'reviewed', 'catMain', 'catTest', 'catDocs', 'catOther', 'reflow', 'fit', 'focus'],
     [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click']]],
-  ['App', ['refresh', 'theme', 'help'], [['Close a dialog, clear the selection', 'Esc']]],
+  ['App', ['refresh', 'theme', 'settings', 'help'], [['Close a dialog, clear the selection', 'Esc']]],
 ]
 
 /** "⌥⇧F" / "Ctrl+Alt+F" → one keycap per key. */
 export function Keys({ keys }: { keys: string }) {
   return <span className="keys">{(keys.match(/Ctrl\+|Alt\+|Shift\+|[⌘⌥⇧]|.+$/g) ?? []).map((k, i) => <kbd key={i}>{k.replace(/\+$/, '')}</kbd>)}</span>
+}
+
+export const FONT_SIZES = [10, 20] // the diff font's range, px
+
+export function Settings() {
+  const set = useStore((s) => s.set)
+  const diffFontSize = useStore((s) => s.diffFontSize)
+  const setFont = (px: number) => {
+    const v = Math.min(FONT_SIZES[1], Math.max(FONT_SIZES[0], px))
+    set({ diffFontSize: v })
+    try { localStorage.setItem('diffFontSize', String(v)) } catch { /* ignore */ }
+  }
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
+      <div className="modal settings" role="dialog" aria-label="Settings">
+        <div className="modal-head"><b>Settings</b><span className="spacer" />
+          <button className="icon-btn" aria-label="Close" onClick={() => set({ modal: null })}><Icon name="close" /></button></div>
+        <div className="settings-body">
+          <label className="settings-row" htmlFor="diff-font">
+            <span>Diff font size</span>
+            <span className="settings-ctl">
+              <button className="icon-btn" aria-label="Smaller" disabled={diffFontSize <= FONT_SIZES[0]} onClick={() => setFont(diffFontSize - 1)}><Icon name="minus" /></button>
+              <input id="diff-font" type="range" min={FONT_SIZES[0]} max={FONT_SIZES[1]} step={1} value={diffFontSize} onChange={(e) => setFont(+e.target.value)} />
+              <button className="icon-btn" aria-label="Larger" disabled={diffFontSize >= FONT_SIZES[1]} onClick={() => setFont(diffFontSize + 1)}><Icon name="plus" /></button>
+              <output className="mono" htmlFor="diff-font">{diffFontSize}px</output>
+              <button className="btn ghost" disabled={diffFontSize === 13} onClick={() => setFont(13)}>Reset</button>
+            </span>
+          </label>
+          <pre className="settings-sample mono" style={{ fontSize: diffFontSize }} aria-hidden>{'const answer = 42 // the quick brown fox'}</pre>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function Help() {

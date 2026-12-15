@@ -5,7 +5,7 @@ import { DiffPanel, nextUnreviewed } from './DiffPanel'
 import { Delta, Graph } from './Graph'
 import { Icon, Logo } from './icons'
 import { COMMANDS, toggleTheme, useTheme } from './keys'
-import { CommentsDrawer, Help, QuickOpen, Toasts, useAutoRefresh } from './Overlays'
+import { CommentsDrawer, Help, QuickOpen, Settings, Toasts, useAutoRefresh } from './Overlays'
 import { QuickWins } from './QuickWins'
 import { changeKind, useStore } from './store'
 import { plural } from './util'
@@ -85,6 +85,7 @@ export function Session({ sid, file }: { sid: number; file: string | null }) {
       {(modal === 'open' || modal === 'commands') && <QuickOpen key={modal} commands={modal === 'commands'} />}
       {modal === 'quickwins' && <QuickWins />}
       {modal === 'help' && <Help />}
+      {modal === 'settings' && <Settings />}
       <Toasts />
     </div>
   )
@@ -133,6 +134,7 @@ function Toolbar() {
       <button className={`icon-btn${busy ? ' spin' : ''}`} title={`Check for new commits (${keyOf('refresh')})`} aria-label="Check for new commits" onClick={() => refresh()}><Icon name="refresh" /></button>
       <button className="icon-btn" title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme (${keyOf('theme')})`} aria-label="Toggle theme"
         onClick={toggleTheme}><Icon name={theme === 'light' ? 'moon' : 'sun'} /></button>
+      <button className="icon-btn" title="Settings" aria-label="Settings" onClick={() => set({ modal: 'settings' })}><Icon name="gear" /></button>
       <button className="icon-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => set({ modal: 'help' })}><Icon name="help" /></button>
     </header>
   )

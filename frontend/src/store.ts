@@ -22,6 +22,7 @@ interface Store {
   prefs: UiPrefs
   sideBySide: boolean
   wrap: boolean
+  diffFontSize: number   // px, the diff editor's font (Settings); app-wide like wrap, not per session
   selection: string[]
   order: string[]            // visible files in graph (topological) order, for F8
   reflowTick: number
@@ -29,7 +30,7 @@ interface Store {
   focusTick: number          // center graph on active node
   jumpTo: { path: string; line: number } | null // a comment to show: the diff unfolds and centres its line
   fileTick: number           // bump to reload the open diff
-  modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions'
+  modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions' | 'settings'
   drawer: boolean
   banner: string | null
   undoStack: Snapshot[][]    // per review action, the files' state before it
@@ -60,6 +61,15 @@ function readPrefs(sid: number): UiPrefs {
   }
 }
 
+function readNum(key: string, dflt: number) {
+  try {
+    const v = Number(localStorage.getItem(key))
+    return v > 0 ? v : dflt
+  } catch {
+    return dflt
+  }
+}
+
 function readBool(key: string, dflt: boolean) {
   try {
     const v = localStorage.getItem(key)
@@ -73,7 +83,7 @@ let toastId = 0
 
 export const useStore = create<Store>((set, get) => ({
   sid: null, st: null, active: null, busy: 0, toasts: [], comments: [], prefs: DEFAULT_PREFS,
-  sideBySide: readBool('sideBySide', true), wrap: readBool('wrap', false), selection: [], order: [], reflowTick: 0, fitTick: 0, focusTick: 0, jumpTo: null,
+  sideBySide: readBool('sideBySide', true), wrap: readBool('wrap', false), diffFontSize: readNum('diffFontSize', 13), selection: [], order: [], reflowTick: 0, fitTick: 0, focusTick: 0, jumpTo: null,
   fileTick: 0, modal: null, drawer: false, banner: null, undoStack: [],
 
   set: (p) => set(p),

@@ -67,6 +67,7 @@ export const COMMANDS: Cmd[] = [
   cmd('sessions', 'All sessions', 'S', { code: 'KeyS', alt: true }, () => { location.hash = '#/' }),
   cmd('cables', 'Bundle edges into cables / one curve per edge', '', { code: '' }, () => S().setPrefs({ cables: !S().prefs.cables })),
   cmd('bands', 'Experimental: Show / hide cluster bands', '', { code: '' }, () => S().setPrefs({ bands: !S().prefs.bands })),
+  cmd('settings', 'Settings', '', { code: '' }, () => S().set({ modal: S().modal === 'settings' ? null : 'settings' })),
   cmd('help', 'Keyboard shortcuts', '?', { code: 'Slash', shift: true }, () => S().set({ modal: S().modal === 'help' ? null : 'help' })),
 ]
 
@@ -97,7 +98,7 @@ export function onKeyDown(e: KeyboardEvent) {
   const c = e.code && COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
   if (!c || (!s.sid && c.id !== 'theme')) return // only the theme toggle works outside a session
   if (typing(e) && !c.global) return
-  if (s.modal && c.id !== s.modal && !['open', 'commands', 'help', 'quickwins', 'theme', 'undo'].includes(c.id)) return
+  if (s.modal && c.id !== s.modal && !['open', 'commands', 'help', 'settings', 'quickwins', 'theme', 'undo'].includes(c.id)) return
   e.preventDefault()
   e.stopPropagation()
   c.run()

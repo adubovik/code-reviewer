@@ -309,7 +309,8 @@ export function DiffPanel() {
 
   // Stable identity: @monaco-editor/react re-applies `options` whenever the object changes, which would reset the
   // glyph margin the chunk effect turned on (e.g. on every theme toggle).
-  const plainOpts = useMemo(() => ({ ...EDITOR_OPTS, wordWrap: wrap ? 'on' as const : 'off' as const }), [wrap])
+  const fontSize = useStore((s) => s.diffFontSize)
+  const plainOpts = useMemo(() => ({ ...EDITOR_OPTS, fontSize, lineHeight: Math.round(fontSize * 1.54), wordWrap: wrap ? 'on' as const : 'off' as const }), [wrap, fontSize])
   const diffOpts = useMemo(() => ({
     ...plainOpts, renderSideBySide: sideBySide, diffWordWrap: 'inherit' as const, originalEditable: false, ignoreTrimWhitespace: false,
     renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: 640, // inline only when really cramped
