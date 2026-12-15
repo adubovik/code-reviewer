@@ -132,7 +132,7 @@ export const api = {
     req<{ id: number }>('POST', '/api/sessions', b),
   deleteSession: (id: number) => req('DELETE', s(id)),
   refs: (source: string) =>
-    req<{ refs: string[]; default: string; prs: { number: number; title: string; headRefName: string; baseRefName: string }[]; pr: number | null }>(
+    req<{ refs: string[]; default: string; base: string; head: string; prs: { number: number; title: string; headRefName: string; baseRefName: string }[]; pr: number | null }>(
       'GET', `/api/refs?source=${q(source)}`),
   state: (id: number) => req<SessionState>('GET', `${s(id)}/state`),
   refresh: (id: number) => req<SessionState>('POST', `${s(id)}/refresh`),

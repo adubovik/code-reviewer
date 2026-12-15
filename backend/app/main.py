@@ -94,10 +94,19 @@ def refs(source: str):
         except git.GitError:
             pass
         default = git.git(repo, "symbolic-ref", "--short", "HEAD").decode().strip()
+        refs = git.list_refs(repo)
+        base, head = default, ""
     else:
         repo = src["path"]
         default = git.git(repo, "rev-parse", "--abbrev-ref", "HEAD").decode().strip()
-    return {"refs": git.list_refs(repo), "default": default, "prs": prs, "pr": src.get("pr")}
+        refs = git.list_refs(repo)
+        # on a trunk: that's the base, the head is up to the user; on anything else: it's the feature branch under
+        # review, based on the trunk it was branched from
+        if default in git.TRUNKS or default == "HEAD":  # HEAD = detached
+            base, head = (default if default != "HEAD" else git.guess_base(repo, "HEAD", refs)), ""
+        else:
+            base, head = git.guess_base(repo, default, refs), default
+    return {"refs": refs, "default": default, "base": base, "head": head, "prs": prs, "pr": src.get("pr")}
 
 
 @app.get("/api/sessions/{sid}/state")

@@ -89,9 +89,8 @@ function NewSession() {
       try {
         const r = await api.refs(src)
         setRefs(r)
-        const guess = r.refs.includes('main') ? 'main' : r.refs.includes('master') ? 'master' : r.default
-        setBase((b) => b || guess)
-        if (!tree) setHead((h) => h || (r.default !== guess ? r.default : '')) // never pre-fill head = base
+        setBase((b) => b || r.base)
+        if (!tree) setHead((h) => h || r.head)
       } catch (e) {
         setSrcErr((e as Error).message)
       } finally {

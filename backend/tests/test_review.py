@@ -7,10 +7,16 @@ from pathlib import Path
 tmp = Path(tempfile.mkdtemp())
 os.environ["DATA_DIR"] = str(tmp / "data")
 
-from app import main, service  # noqa: E402
+from app import git, main, service  # noqa: E402
 from tests.fixture import make  # noqa: E402
 
 repo = make(tmp / "repo")
+# a feature branch is reviewed against the trunk it was branched from: the nearest fork point, then TRUNKS order
+guess = lambda: git.guess_base(str(repo), "feature", git.list_refs(str(repo)))
+assert guess() == "main", guess()
+subprocess.run(["git", "-C", str(repo), "branch", "dev", "feature"], check=True)  # feature has 0 commits on dev
+assert guess() == "dev", guess()
+subprocess.run(["git", "-C", str(repo), "branch", "-qD", "dev"], check=True)
 sid = main.create_session(main.NewSession(kind="review", source=str(repo), base="main", head="feature"))["id"]
 st = service.state(sid)
 files = {f["path"]: f for f in st["files"]}

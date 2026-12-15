@@ -80,6 +80,17 @@ def list_refs(repo: str) -> list[str]:
     return [r for r in out.decode().splitlines() if not r.endswith("/HEAD")]
 
 
+TRUNKS = ("main", "master", "development", "dev")
+
+
+def guess_base(repo: str, head: str, refs: list[str]) -> str:
+    """The trunk `head` was branched from: of the trunks present (local, else origin/), the one `head` has the fewest
+    commits on top of — the most recent fork point. '' when the repo has none."""
+    cands = [t if t in refs else f"origin/{t}" for t in TRUNKS if t in refs or f"origin/{t}" in refs]
+    ahead = lambda t: int(git(repo, "rev-list", "--count", f"{t}..{head}").decode())
+    return min(cands, key=ahead, default="")  # ties: TRUNKS order
+
+
 # ---------- reading ----------
 
 def rev_parse(repo: str, ref: str) -> str:
