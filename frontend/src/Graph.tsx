@@ -214,10 +214,14 @@ function FlowGraph() {
     if (nodes.length && firstFit.current) {
       firstFit.current = false
       setTimeout(() => {
+        fit(true)
+        // an open file outside that view gets centred at the same zoom
         const a = useStore.getState().active
         const p = a && posRef.current.get(a)
-        if (p) rf.setCenter(p.x + NW / 2, p.y + NH / 2, { zoom: 1 })
-        else fit(true)
+        const box = document.querySelector('.graph-panel .react-flow')!.getBoundingClientRect()
+        const { x, y, zoom } = rf.getViewport()
+        const sx = p ? p.x * zoom + x : 0, sy = p ? p.y * zoom + y : 0
+        if (p && (sx < 0 || sy < 0 || sx + NW * zoom > box.width || sy + NH * zoom > box.height)) rf.setCenter(p.x + NW / 2, p.y + NH / 2, { zoom })
       }, 50)
     }
   }, [nodes.length]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -329,9 +333,9 @@ function LegendStrip() {
       <span className="lg"><span className="lg-box" />source</span>
       <span className="lg"><span className="lg-box test" />test</span>
       {graph && <><span className="sep" />
-      <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-dep)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-dep)" /></svg>deps</span>
-      <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-user)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-user)" /></svg>users</span>
-      {graphInfo(st).cycle.size > 0 && <span className="lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-cycle)" strokeDasharray="3 2" /><path d="M14 1l5 3-5 3z" fill="var(--edge-cycle)" /></svg>cycle</span>}</>}
+      <span className="lg edge-lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-dep)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-dep)" /></svg>deps</span>
+      <span className="lg edge-lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-user)" strokeWidth="1.75" /><path d="M14 1l5 3-5 3z" fill="var(--edge-user)" /></svg>users</span>
+      {graphInfo(st).cycle.size > 0 && <span className="lg edge-lg"><svg width="20" height="8"><path d="M0 4h14" stroke="var(--edge-cycle)" strokeDasharray="3 2" /><path d="M14 1l5 3-5 3z" fill="var(--edge-cycle)" /></svg>cycle</span>}</>}
     </div>
   )
 }

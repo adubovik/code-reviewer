@@ -70,7 +70,8 @@ export function Session({ sid, file }: { sid: number; file: string | null }) {
         <div className="diff-empty">{busy ? 'Loading session…' : <>Couldn't load this session. <a href="#/">Back to sessions</a></>}</div>
       ) : (
         <div className="body" ref={body}>
-          <section className="graph-panel" style={{ width: `${split * 100}%` }} aria-label="Dependency graph">
+          {/* the docked comments drawer takes its width from the graph, not from the code */}
+          <section className="graph-panel" style={{ width: drawer ? `max(240px, calc(${split * 100}% - 360px))` : `${split * 100}%` }} aria-label="Dependency graph">
             <ReactFlowProvider><Graph /></ReactFlowProvider>
           </section>
           <div className="splitter" role="separator" aria-orientation="vertical" onPointerDown={drag}

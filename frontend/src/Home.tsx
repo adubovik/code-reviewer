@@ -115,9 +115,9 @@ function NewSession() {
   }
 
   const pr = refs?.pr ? refs.prs.find((p) => p.number === refs.pr) : null
-  const same = kind === 'review' && !isPr && !!base && base === (head || refs?.default)
+  const same = kind === 'review' && !isPr && !!base && base === head
   const blocker = !source.trim() ? 'Enter a repository first' : srcErr ? 'Fix the repository first'
-    : kind === 'review' && !isPr && !base ? 'Choose a base branch' : same ? 'Base and head must differ' : ''
+    : kind === 'review' && !isPr && !base ? 'Choose a base branch' : kind === 'review' && !isPr && !head ? 'Choose a head branch' : same ? 'Base and head must differ' : ''
   return (
     <form className="card new-session" onSubmit={submit}>
       <div className="card-head"><h2>New session</h2></div>

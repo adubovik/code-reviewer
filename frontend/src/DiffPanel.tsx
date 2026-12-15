@@ -43,9 +43,10 @@ function modToOrig(line: number, hunks: Hunk[]): number {
   return Math.max(0, line + delta)
 }
 
-/** Gutter line that carries a chunk's glyph: its first added line, or the line above a pure deletion. */
-function glyphLine(h: Hunk): number {
-  return h[3] > h[2] ? h[2] + 1 : Math.max(1, h[2])
+/** Gutter line that carries a chunk's glyph: its first added line, or for a pure deletion the line right after it
+ *  (where inline mode shows the removed lines), or the last line when the deletion is at the end. */
+function glyphLine(h: Hunk, lines: number): number {
+  return h[3] > h[2] ? h[2] + 1 : Math.max(1, Math.min(lines, h[2] + 1))
 }
 
 // Monaco's text layer sits above view zones, so clicks are routed via editor.onMouseDown -> zone id -> onClick.
@@ -80,6 +81,7 @@ export function DiffPanel() {
   const [composer, setComposer] = useState<{ line: number | null; id?: number; body: string; visibility: string } | null>(null)
   const theme = useTheme()
   const [ready, setReady] = useState(false) // Monaco shows undecorated text until its first diff; cover it
+  const [editorWidth, setEditorWidth] = useState(0) // re-measure comment zones when the editor is resized
   const modRef = useRef<Ed | null>(null)
   const origRef = useRef<Ed | null>(null)
   const zoneIds = useRef<{ mod: string[]; orig: string[] }>({ mod: [], orig: [] })
@@ -143,12 +145,16 @@ export function DiffPanel() {
     if (!mod || !d) return
     const zones: Zone[] = []
     if (atHead) {
+      const li = mod.getLayoutInfo()
+      const width = li.contentWidth - li.verticalScrollbarWidth
       const byLine = new Map<number, Comment[]>()
       for (const c of fileComments) if (c.line) byLine.set(c.line, [...(byLine.get(c.line) || []), c])
       for (const [line, cs] of byLine) {
-        const node = document.createElement('div')
-        node.className = 'comment-zone'
-        let height = 10
+        const node = document.createElement('div') // Monaco owns this node's size and position
+        const box = document.createElement('div')  // ours: as wide as the visible code, not the scroll width
+        box.className = 'comment-zone'
+        box.style.width = `${width}px`
+        node.append(box)
         for (const c of cs) {
           const card = document.createElement('div')
           card.className = 'comment-card'
@@ -159,9 +165,15 @@ export function DiffPanel() {
           body.className = 'comment-body'
           body.textContent = c.body
           card.append(meta, body)
-          node.append(card)
-          height += 30 + Math.ceil(c.body.length / 90 + (c.body.match(/\n/g)?.length || 0)) * 18
+          box.append(card)
         }
+        // measure the wrapped cards off-screen at the real width, so the zone never overlaps the next code line
+        box.style.cssText += ';position:absolute;visibility:hidden'
+        document.body.append(box)
+        const height = box.offsetHeight + 2
+        box.style.position = ''
+        box.style.visibility = ''
+        node.append(box)
         zones.push({
           after: line, origAfter: modToOrig(line, changes), height, node, onClick: (e) => {
             const cards = [...node.querySelectorAll('.comment-card')]
@@ -182,7 +194,7 @@ export function DiffPanel() {
     const decos: M.editor.IModelDeltaDecoration[] = []
     if (chunks) changes.forEach((h, i) => {
       const done = reviewed(i)
-      const line = glyphLine(h)
+      const line = glyphLine(h, mod.getModel()?.getLineCount() ?? 1)
       const verb = read ? 'mark read' : 'review'
       decos.push({
         range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 },
@@ -197,7 +209,7 @@ export function DiffPanel() {
     })
     if (!decoIds.current) decoIds.current = mod.createDecorationsCollection(decos)
     else decoIds.current.set(decos)
-  }, [changes, d, reviewMode, plain, cur, reviewed, act, fileComments, atHead, sideBySide, wrap, read])
+  }, [changes, d, reviewMode, plain, cur, reviewed, act, fileComments, atHead, sideBySide, wrap, read, editorWidth])
 
   const onDiffMount = (editor: M.editor.IStandaloneDiffEditor, monaco: Monaco) => {
     modRef.current = editor.getModifiedEditor()
@@ -217,6 +229,7 @@ export function DiffPanel() {
     hookEditor(editor, monaco)
   }
   const hookEditor = (ed: Ed, monaco: Monaco) => {
+    ed.onDidLayoutChange((l) => setEditorWidth(l.contentWidth))
     ed.onMouseDown((e) => {
       if (e.target.type === monaco.editor.MouseTargetType.CONTENT_VIEW_ZONE || e.target.type === monaco.editor.MouseTargetType.GUTTER_VIEW_ZONE) {
         const fn = zoneClicks.current.get((e.target as M.editor.IMouseTargetViewZone).detail.viewZoneId)
@@ -235,7 +248,8 @@ export function DiffPanel() {
 
   chunkClick.current = (line) => {
     if (!reviewMode) return
-    const i = changes.findIndex((h) => glyphLine(h) === line)
+    const n = modRef.current?.getModel()?.getLineCount() ?? 1
+    const i = changes.findIndex((h) => glyphLine(h, n) === line)
     if (i >= 0) { setCur(i); act(i, reviewed(i) ? 'unreview' : 'review') }
   }
 
@@ -261,7 +275,10 @@ export function DiffPanel() {
     }
     diffCommands.reviewFile = () => { if (active && atHead && d?.status !== 'reviewed') review([active]) }
     diffCommands.comment = () => {
-      const line = modRef.current?.getPosition()?.lineNumber ?? null
+      const pos = modRef.current?.getPosition()
+      const n = modRef.current?.getModel()?.getLineCount() ?? 1
+      // Monaco reports line 1 when nothing was clicked: use the current chunk instead
+      const line = pos && (pos.lineNumber > 1 || !changes[cur]) ? pos.lineNumber : changes[cur] ? glyphLine(changes[cur], n) : null
       setComposer({ line, body: '', visibility: lastVisibility() })
     }
     diffCommands.resetRange = () => d && setRange(d.default)
@@ -272,7 +289,7 @@ export function DiffPanel() {
   const plainOpts = useMemo(() => ({ ...EDITOR_OPTS, wordWrap: wrap ? 'on' as const : 'off' as const }), [wrap])
   const diffOpts = useMemo(() => ({
     ...plainOpts, renderSideBySide: sideBySide, diffWordWrap: 'inherit' as const, originalEditable: false, ignoreTrimWhitespace: false,
-    renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: true, // < 900px (e.g. comments drawer open)
+    renderOverviewRuler: true, useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: 640, // inline only when really cramped
     hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 5, revealLineCount: 20 },
   }), [plainOpts, sideBySide])
 

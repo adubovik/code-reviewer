@@ -58,7 +58,7 @@ export function QuickWins() {
   const [closed, setClosed] = useState<Set<string>>(new Set()) // collapsed tree rows (both panels)
 
   const reload = () => run(api.quickwins(sid)).then((g) => g && setGroups(g))
-  useEffect(() => { reload() }, [sid]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload() }, [sid, st]) // eslint-disable-line react-hooks/exhaustive-deps -- st changes after every review, ⌘Z included
 
   const status = useMemo(() => new Map(st?.files.map((f) => [f.path, f.status])), [st])
   const all = useMemo(() => groups?.flatMap((g) => g.items) ?? [], [groups])
@@ -73,7 +73,7 @@ export function QuickWins() {
 
   const doAct = async (items: QuickWin[], action: 'review' | 'unreview') => {
     const a = actions(items, action)
-    if (a.length) { await hunks(a); await reload() }
+    if (a.length) await hunks(a) // reloads st, which reloads the groups
   }
   const close = () => set({ modal: null })
   const toggle = (k: string) => setClosed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n })

@@ -22,8 +22,8 @@ const calm = (dark: boolean) => ({
   'diffEditor.unchangedCodeBackground': '#00000000',
 })
 // Brighter comment/keyword tokens keep ≥ 4.5:1 on the add/remove tints, not only on the plain background.
-monaco.editor.defineTheme('cr-dark', { base: 'vs-dark', inherit: true, rules: [{ token: 'comment', foreground: '8cbf75' }, { token: 'keyword', foreground: '6cb0e6' }], colors: { 'editor.background': '#1e1e1e', ...calm(true) } })
-monaco.editor.defineTheme('cr-light', { base: 'vs', inherit: true, rules: [{ token: 'comment', foreground: '006b00' }], colors: calm(false) })
+monaco.editor.defineTheme('cr-dark', { base: 'vs-dark', inherit: true, rules: [{ token: 'comment', foreground: '8cbf75' }, { token: 'keyword', foreground: '6cb0e6' }, { token: 'annotation', foreground: 'e89a9a' }, { token: 'comment.doc', foreground: '8cbf75' }], colors: { 'editor.background': '#1e1e1e', ...calm(true) } })
+monaco.editor.defineTheme('cr-light', { base: 'vs', inherit: true, rules: [{ token: 'comment', foreground: '006b00' }, { token: 'annotation', foreground: '5f5f5f' }], colors: calm(false) })
 // Monaco's theme is global: follow the app theme even when no editor is mounted (quick-win snippets colorize with it).
 const syncTheme = () => monaco.editor.setTheme(document.documentElement.dataset.theme === 'light' ? 'cr-light' : 'cr-dark')
 syncTheme()
