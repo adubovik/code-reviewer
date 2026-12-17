@@ -1,6 +1,6 @@
 // node --experimental-strip-types checks/layout.check.ts
 import assert from 'node:assert/strict'
-import { cablePath, clusters, curvePath, layout, NH, NW } from '../src/layout.ts'
+import { cablePath, clusters, curvePath, layout, neighbour, NH, NW } from '../src/layout.ts'
 
 // two independent groups of 4 (a* and b*) used by one shared util: two clusters, split by a fault line
 // (clusters of ≤ 3 files are folded into a neighbour, so the groups need 4)
@@ -31,4 +31,13 @@ assert.equal(nums[n - 3], 200, 'arrives level') // the last control point sits a
 assert.ok(cablePath(0, 0, 400, 200, { x: 200, y: 0 }) !== cablePath(0, 0, 400, 200, { x: 200, y: 200 }), 'the tie bends it')
 const ys = cablePath(0, 0, 148, 300, { x: 74, y: 900 }).match(/-?[\d.]+/g)!.map(Number).filter((_, i) => i % 2)
 assert.ok(ys.every((y, i) => !i || y >= ys[i - 1]), `a tie outside the edge's span doesn't hook it (${ys})`)
+// arrow keys: the next box that way, a nearby column before a far row; nothing past the last box
+const grid: [string, { x: number; y: number }][] = [['a', { x: 0, y: 0 }], ['b', { x: 0, y: 54 }], ['c', { x: 268, y: 108 }], ['d', { x: 536, y: 0 }]]
+const go = (from: string, key: Parameters<typeof neighbour>[1]) => neighbour(grid.find(([p]) => p === from)![1], key, grid)
+assert.equal(go('a', 'ArrowDown'), 'b')
+assert.equal(go('b', 'ArrowUp'), 'a')
+assert.equal(go('a', 'ArrowRight'), 'c', 'next column first, though it is lower')
+assert.equal(go('b', 'ArrowDown'), 'c', 'past the end of a column: the nearest box further down')
+assert.equal(go('d', 'ArrowRight'), null)
+assert.equal(go('c', 'ArrowLeft'), 'b')
 console.log('ok')

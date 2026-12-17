@@ -291,3 +291,21 @@ export function layout(paths: string[], edges: Edge[], spread = 0.5): { pos: Map
   }
   return { pos, order, bands }
 }
+
+export type Arrow = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+const DIR: Record<Arrow, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
+
+/** The box an arrow key moves to: the closest one that way, sideways drift counting double. Boxes within 45° of the
+ *  arrow win; past the edge of a column the nearest box further on still does, so a key never dead-ends. */
+export function neighbour(from: Pos, key: Arrow, boxes: Iterable<[string, Pos]>): string | null {
+  const [ux, uy] = DIR[key]
+  let best: string | null = null, bestScore = Infinity
+  for (const [p, b] of boxes) {
+    const dx = b.x - from.x, dy = b.y - from.y
+    const along = dx * ux + dy * uy, across = Math.abs(dx * uy - dy * ux)
+    if (along <= 0) continue
+    const score = along + 2 * across + (across > along ? 1e6 : 0)
+    if (score < bestScore) { best = p; bestScore = score }
+  }
+  return best
+}

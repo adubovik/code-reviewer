@@ -170,7 +170,8 @@ const HELP: [string, string[], [string, string][]][] = [
     [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number']]],
   ['Diff', ['inline', 'wrap', 'range'], []],
   ['Graph & filters', ['view', 'attention', 'reviewed', 'catMain', 'catTest', 'catDocs', 'catOther', 'reflow', 'fit', 'focus'],
-    [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click']]],
+    [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click'],
+      ['Open the next file that way (within the selection)', '← ↑ → ↓']]],
   ['App', ['refresh', 'theme', 'settings', 'help'], [['Close a dialog, clear the selection', 'Esc']]],
 ]
 

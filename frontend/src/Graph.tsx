@@ -7,7 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { FileInfo, Status } from './api'
 import { graphInfo } from './derive'
 import { Icon } from './icons'
-import { cablePath, curvePath, layout, NH, NW, type Band, type Pos } from './layout'
+import { cablePath, curvePath, layout, neighbour, NH, NW, type Arrow, type Band, type Pos } from './layout'
 import { changeKind, useStore, visibleFiles } from './store'
 import { GLYPH, fmt, plural, splitPath, statusLabel } from './util'
 
@@ -283,6 +283,34 @@ function FlowGraph() {
     rf.setViewport({ x: x - b.x * z, y: T - b.y * z, zoom: z })
   }
 
+  /** Centre the box at `p` at the current zoom, if it's (partly) out of view. */
+  const show = (p: Pos) => {
+    const box = document.querySelector('.graph-panel .react-flow')!.getBoundingClientRect()
+    const { x, y, zoom } = rf.getViewport()
+    const sx = p.x * zoom + x, sy = p.y * zoom + y
+    if (sx < 0 || sy < 0 || sx + NW * zoom > box.width || sy + NH * zoom > box.height) rf.setCenter(p.x + NW / 2, p.y + NH / 2, { zoom })
+  }
+
+  // Arrow keys open the next box that way (only among the selected ones, while several are); the diff editor and text
+  // fields keep their arrows.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStore.getState()
+      const t = e.target as HTMLElement
+      if (!e.key.startsWith('Arrow') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || s.modal) return
+      if (t !== document.body && !t.closest('.graph-panel')) return
+      e.preventDefault()
+      const pool = (s.selection.length > 1 ? s.selection : s.order).filter((p) => posRef.current.has(p))
+      const from = s.active && posRef.current.get(s.active)
+      const next = from ? neighbour(from, e.key as Arrow, pool.map((p) => [p, posRef.current.get(p)!])) : pool[0]
+      if (!next) return
+      s.setActive(next)
+      show(posRef.current.get(next)!)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [posRef]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (nodes.length && firstFit.current) {
       firstFit.current = false
@@ -291,10 +319,7 @@ function FlowGraph() {
         // an open file outside that view gets centred at the same zoom
         const a = useStore.getState().active
         const p = a && posRef.current.get(a)
-        const box = document.querySelector('.graph-panel .react-flow')!.getBoundingClientRect()
-        const { x, y, zoom } = rf.getViewport()
-        const sx = p ? p.x * zoom + x : 0, sy = p ? p.y * zoom + y : 0
-        if (p && (sx < 0 || sy < 0 || sx + NW * zoom > box.width || sy + NH * zoom > box.height)) rf.setCenter(p.x + NW / 2, p.y + NH / 2, { zoom })
+        if (p) show(p)
       }, 50)
     }
   }, [nodes.length]) // eslint-disable-line react-hooks/exhaustive-deps
