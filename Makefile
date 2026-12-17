@@ -1,7 +1,7 @@
 PORT ?= 8765
 URL  := http://localhost:$(PORT)
 
-.PHONY: start stop logs dev test
+.PHONY: start stop logs dev test lint
 
 start: ## Build & start the stack in the background, then open Chrome
 	GH_TOKEN=$$(gh auth token 2>/dev/null) PORT=$(PORT) docker compose up -d --build
@@ -22,3 +22,6 @@ dev: ## Backend on :8765 with reload + Vite dev server on :5173
 test:
 	cd backend && .venv/bin/python -m app.diffing && .venv/bin/python -m tests.test_review
 	cd frontend && npx tsc -b && node --experimental-strip-types checks/util.check.ts && node --experimental-strip-types checks/layout.check.ts
+
+lint:
+	cd frontend && npx oxlint src

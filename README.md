@@ -24,7 +24,7 @@ make stop
 - Local repos: paste an absolute path under your home folder. `$HOME` is mounted read-only.
 - All data (sessions, reviews, comments, clones) lives in the `data` docker volume.
 
-Development: `make dev` (backend on :8765, Vite on :5173), `make test`.
+Development: `make dev` (backend on :8765, Vite on :5173), `make lint test` (also run by GitHub CI on every push and PR).
 
 ## Adding a language
 
