@@ -321,6 +321,7 @@ function FlowGraph() {
       onSelectionChange={({ nodes: sel }) => set({ selection: sel.map((n) => n.id) })}
       onNodeDrag={(_, __, ns) => keepPos(ns)} onNodeDragStop={(_, __, ns) => { keepPos(ns); savePos(ns); setMoved((m) => m + 1) }}
       nodeDragThreshold={4} snapToGrid snapGrid={[16, 16]} nodesConnectable={false} edgesFocusable={false}
+      disableKeyboardA11y // arrow keys would move a selected box without saving it
       panOnDrag selectionKeyCode={['Meta', 'Control']} panOnScroll selectionMode={SelectionMode.Partial} // drag pans or moves a box; ⌘-drag selects
       multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
       minZoom={0.05} maxZoom={2.5} onlyRenderVisibleElements ariaLabelConfig={ARIA}
