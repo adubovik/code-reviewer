@@ -113,6 +113,15 @@ const edgeTypes = { back: BackEdge, fwd: FwdEdge, cable: CableEdge }
 const ARIA = { 'node.a11yDescription.default': 'Click to open the file', 'node.a11yDescription.keyboardDisabled': 'Click to open the file' }
 const MINI: Record<Status, string> = { pending: 'var(--st-pending)', partial: 'var(--st-reviewed)', reviewed: 'var(--st-reviewed)', invalidated: 'var(--st-invalid)' }
 
+/** Boxes the user dragged, per session (path -> [x, y]); laid over the computed layout until Reflow. */
+const movedKey = () => `pos:${useStore.getState().sid}`
+function readMoved(): Record<string, [number, number]> {
+  try { return JSON.parse(localStorage.getItem(movedKey()) || '{}') } catch { return {} }
+}
+function saveMoved(m: Record<string, [number, number]>) {
+  try { localStorage.setItem(movedKey(), JSON.stringify(m)) } catch { /* ignore */ }
+}
+
 /** Shared by graph and list: deterministic layout of the visible files (reflow only when needed). */
 function useLayout() {
   const st = useStore((s) => s.st)
@@ -127,7 +136,9 @@ function useLayout() {
     const paths = visible.map((f) => f.path)
     // Hiding keeps positions (gaps stay until Reflow); a node without a position (shown again) triggers a reflow.
     if (lastReflow.current !== reflowTick || paths.some((p) => !posRef.current.has(p))) {
+      if (lastReflow.current !== -1 && lastReflow.current !== reflowTick) saveMoved({}) // Reflow forgets dragged boxes
       const { pos, order, bands } = layout(paths, st.edges, useStore.getState().prefs.spread)
+      for (const [p, [x, y]] of Object.entries(readMoved())) if (pos.has(p)) pos.set(p, { x, y })
       posRef.current = pos
       bandsRef.current = bands
       lastReflow.current = reflowTick
@@ -164,6 +175,10 @@ function FlowGraph() {
   const rf = useReactFlow()
   const [hover, setHover] = useState<string | null>(null)
   const [nodes, setNodes, onNodesChange] = useNodesState<FileNode>([])
+  // Dragged boxes keep their place (until Reflow); edge routing follows once the drag ends.
+  const [moved, setMoved] = useState(0)
+  const keepPos = (ns: FileNode[]) => { for (const n of ns) posRef.current.set(n.id, n.position) }
+  const savePos = (ns: FileNode[]) => saveMoved({ ...readMoved(), ...Object.fromEntries(ns.map((n) => [n.id, [n.position.x, n.position.y]])) })
   // the store's selection was cleared elsewhere (Esc) -> unselect the nodes too
   const selCount = useStore((s) => s.selection.length)
   useEffect(() => {
@@ -199,7 +214,7 @@ function FlowGraph() {
       const sel = new Set(prev.filter((n) => n.selected).map((n) => n.id))
       return visible.filter((f) => posRef.current.has(f.path)).map((f) => ({
         id: f.path, type: 'file', position: posRef.current.get(f.path)!, width: NW, height: NH,
-        selected: sel.has(f.path), draggable: false,
+        selected: sel.has(f.path),
         data: {
           f, active: f.path === active, cycle: info.cycle.has(f.path), read, notes: notes.get(f.path) || 0,
           role: roles ? roles.get(f.path) ?? 'dim' : null, level: info.level.get(f.path) ?? 0, depChanged: info.depChanged.has(f.path),
@@ -228,7 +243,7 @@ function FlowGraph() {
       for (const id of g.ids) tie.set(id, { x: g.x, y })
     }
     return tie
-  }, [st, visible, posRef, order, cables]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st, visible, posRef, order, cables, moved]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const edges: RFEdge[] = useMemo(() => {
     if (!st) return []
@@ -250,7 +265,7 @@ function FlowGraph() {
     })
     // the open/hovered file's edges last, so they're drawn over the bundles they run along
     return [...out.filter((e) => !e.on), ...out.filter((e) => e.on)].map(({ on: _, ...e }) => e)
-  }, [st, visible, focus, posRef, order, cables, ties]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st, visible, focus, posRef, order, cables, ties, moved]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fit = (readable = false) => {
     // Fit the dependency graph itself; the grid of unconnected files (configs, templates…) stays reachable by scrolling.
@@ -304,8 +319,9 @@ function FlowGraph() {
       onNodeClick={(e, n) => { if (!e.shiftKey && !e.metaKey && !e.ctrlKey) setActive(n.id) }}
       onNodeMouseEnter={(_, n) => setHover(n.id)} onNodeMouseLeave={() => setHover(null)}
       onSelectionChange={({ nodes: sel }) => set({ selection: sel.map((n) => n.id) })}
-      nodesDraggable={false} nodesConnectable={false} edgesFocusable={false}
-      panOnDrag selectionKeyCode={['Meta', 'Control']} panOnScroll selectionMode={SelectionMode.Partial} // drag pans; ⌘-drag selects
+      onNodeDrag={(_, __, ns) => keepPos(ns)} onNodeDragStop={(_, __, ns) => { keepPos(ns); savePos(ns); setMoved((m) => m + 1) }}
+      nodeDragThreshold={4} snapToGrid snapGrid={[16, 16]} nodesConnectable={false} edgesFocusable={false}
+      panOnDrag selectionKeyCode={['Meta', 'Control']} panOnScroll selectionMode={SelectionMode.Partial} // drag pans or moves a box; ⌘-drag selects
       multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
       minZoom={0.05} maxZoom={2.5} onlyRenderVisibleElements ariaLabelConfig={ARIA}
       proOptions={{ hideAttribution: true }} deleteKeyCode={null}
