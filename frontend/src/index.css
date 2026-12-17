@@ -159,6 +159,7 @@ textarea { width: 100%; resize: vertical; }
 /* ---------- graph ---------- */
 .react-flow { --xy-background-color: var(--graph-bg); }
 .react-flow__pane { cursor: grab; } .react-flow__pane.dragging { cursor: grabbing; } .react-flow__pane.selection { cursor: crosshair; }
+.react-flow__node.dragging .node { cursor: grabbing; }
 .react-flow__selection { background: var(--accent-bg); border: 1px solid var(--accent); }
 .react-flow__nodesselection-rect { display: none; }
 .react-flow__handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
