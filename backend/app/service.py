@@ -106,10 +106,10 @@ def resolve(s: dict) -> tuple[str, str | None]:
     if s["kind"] == "read":
         return head, None
     try:
-        base = git.rev_parse(repo, s["base_ref"])
+        git.rev_parse(repo, s["base_ref"])
     except git.GitError:
         raise git.GitError(f"No branch `{s['base_ref']}` in this repo")
-    return head, git.merge_base(repo, base, head)
+    return head, git.merge_base(repo, s["base_ref"], head)
 
 
 def load(sid: int, only: set[str] | None = None) -> Ctx:

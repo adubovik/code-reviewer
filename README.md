@@ -8,6 +8,7 @@ Review large (often LLM-generated) pull requests file by file, in dependency ord
 - **Quick wins** (⌥Q): renames (`foo → bar`), comment- or docstring-only changes, import-only changes and whitespace changes are grouped across files, so you can approve each group in one click.
 - **Modes**:
   - *Review*: a GitHub PR, or base and head branches of a GitHub or local repo.
+    Only the head's own changes are shown: the diff starts where the head last took in the base branch, from any copy of it (`main`, `origin/main`, …), so merging the latest base in doesn't add its changes, even while your local `main` is behind.
   - *Read*: every file from scratch, with private notes in the margins.
 - **Comments**: private, or GitHub drafts that you publish together as one PR review.
 - **Shortcuts**: VS Code style. ⌘P goes to a file, F8 opens the next unreviewed file, F7 moves to the next chunk, ⌘↵ reviews the file. Press `?` for the full list.

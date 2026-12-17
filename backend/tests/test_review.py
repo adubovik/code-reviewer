@@ -95,4 +95,19 @@ if len(hs) >= 2:
     service.review_hunks(sid, mk_a(hs[1]))
     service.restore_files(sid, mid)
     assert a()["status"] == "partial", a()
+# merging an updated origin/main into the head while the local main is stale: upstream files stay out of the review
+g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+g("checkout", "-qb", "up", "main")
+(repo / "app/upstream.py").write_text("x = 1\n")
+g("add", "-A")
+g("commit", "-qm", "upstream")
+g("update-ref", "refs/remotes/origin/main", "up")
+g("checkout", "-q", "feature")
+g("branch", "-qD", "up")
+g("merge", "-q", "--no-edit", "origin/main")
+paths = {f["path"] for f in service.state(sid)["files"]}
+assert "app/upstream.py" not in paths and "app/users.py" in paths, paths
+for base in ("origin/main", main_sha := git.rev_parse(str(repo), "main")):
+    s2 = main.create_session(main.NewSession(kind="review", source=str(repo), base=base, head="feature"))["id"]
+    assert ("app/upstream.py" in {f["path"] for f in service.state(s2)["files"]}) == (base == main_sha), base
 print("ok")

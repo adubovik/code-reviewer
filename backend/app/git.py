@@ -97,8 +97,18 @@ def rev_parse(repo: str, ref: str) -> str:
     return git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").decode().strip()
 
 
-def merge_base(repo: str, a: str, b: str) -> str:
-    return git(repo, "merge-base", a, b).decode().strip()
+def merge_base(repo: str, base: str, head: str) -> str:
+    """Where `head` forked off `base`, counting every copy of that branch (local and on each remote): after merging an
+    updated origin/main into the head, a stale local main must not drag the merged-in upstream commits into the diff."""
+    full = git(repo, "for-each-ref", "--format=%(refname)", f"refs/heads/{base}", f"refs/remotes/{base}").decode().split()
+    name = next((r.split("/", 2)[2] if r.startswith("refs/heads/") else r.split("/", 3)[3]
+                 for r in full if r in (f"refs/heads/{base}", f"refs/remotes/{base}")), None)
+    copies = [base]  # a sha or tag: just itself
+    if name:
+        out = git(repo, "for-each-ref", "--format=%(refname)", f"refs/heads/{name}", f"refs/remotes/*/{name}").decode()
+        copies = [r for r in out.split() if r == f"refs/heads/{name}" or r.split("/", 3)[3:] == [name]]
+    # with several copies, git takes the newest commit of any of them that head contains
+    return git(repo, "merge-base", head, *copies).decode().strip()
 
 
 def ls_tree(repo: str, rev: str) -> dict[str, str]:
