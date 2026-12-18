@@ -106,6 +106,7 @@ export function DiffPanel() {
   const fileTick = useStore((s) => s.fileTick)
   const sideBySide = useStore((s) => s.sideBySide)
   const wrap = useStore((s) => s.wrap)
+  const fontSize = useStore((s) => s.diffFontSize)
   const read = useStore((s) => s.st?.session.kind === 'read')
   const isPr = useStore((s) => !!s.st?.session.pr)
   const info = useStore((s) => s.st?.files.find((f) => f.path === s.active))
@@ -238,19 +239,21 @@ export function DiffPanel() {
     })
     if (!decoIds.current) decoIds.current = mod.createDecorationsCollection(decos)
     else decoIds.current.set(decos)
-  }, [changes, d, reviewMode, plain, cur, reviewed, act, read])
+  }, [changes, d, reviewMode, plain, cur, reviewed, act, read, sideBySide, wrap, fontSize, unfold]) // new options reset the glyph margin
 
   // commented code is highlighted; a click on it shows the comment underneath
   useEffect(() => {
     if (!eds) return
+    const ruler = getComputedStyle(document.documentElement).getPropertyValue('--cmt').trim() // Monaco wants a colour, not a var()
     for (const side of ['orig', 'mod'] as const) {
       const ed = eds[side]
       if (!ed) continue
       const decos: M.editor.IModelDeltaDecoration[] = shown.filter((x) => x.side === side && x.c.line).map(({ c }) => ({
         range: rangeOf(ed, c),
-        options: { className: `cr-cmt${open.has(c.id) ? ' open' : ''}`, inlineClassName: 'cr-cmt-text', hoverMessage: { value: open.has(c.id) ? 'Click to hide the comment' : 'Click to show the comment' } },
+        options: { className: `cr-cmt${open.has(c.id) ? ' open' : ''}`, inlineClassName: 'cr-cmt-text', lineNumberClassName: 'cr-cmt-ln', zIndex: 1, // over the diff's own text fills
+          overviewRuler: { color: ruler, position: 7 as M.editor.OverviewRulerLane /* Full */ }, hoverMessage: { value: open.has(c.id) ? 'Click to hide the comment' : 'Click to show the comment' } },
       }))
-      if (composer?.side === side && !composer.id) decos.push({ range: rangeOf(ed, composer), options: { className: 'cr-cmt open' } })
+      if (composer?.side === side && !composer.id) decos.push({ range: rangeOf(ed, composer), options: { className: 'cr-cmt open', zIndex: 1 } })
       let coll = cmtDecos.current.get(ed)
       if (!coll) cmtDecos.current.set(ed, coll = ed.createDecorationsCollection())
       coll.set(decos)
@@ -302,6 +305,7 @@ export function DiffPanel() {
     const node = document.createElement('button')
     node.className = 'btn primary cmt-pop'
     node.textContent = 'Comment'
+    node.title = 'Comment on the selection (⌥C)'
     node.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); const s = ed.getSelection(); if (s) draft.current(side, s) } // before Monaco clears the selection
     let at: M.IPosition | null = null
     const widget: M.editor.IContentWidget = {
@@ -383,7 +387,6 @@ export function DiffPanel() {
 
   // Stable identity: @monaco-editor/react re-applies `options` whenever the object changes, which would reset the
   // glyph margin the chunk effect turned on (e.g. on every theme toggle).
-  const fontSize = useStore((s) => s.diffFontSize)
   const plainOpts = useMemo(() => ({ ...EDITOR_OPTS, fontSize, lineHeight: Math.round(fontSize * 1.54), wordWrap: wrap ? 'on' as const : 'off' as const }), [wrap, fontSize])
   const diffOpts = useMemo(() => ({
     ...plainOpts, renderSideBySide: sideBySide, diffWordWrap: 'inherit' as const, originalEditable: false, ignoreTrimWhitespace: false,
@@ -567,10 +570,11 @@ function InlineComposer({ draft, read, github, onChange, onShown, onSave, onCanc
             <button className={draft.visibility === 'github' ? 'on' : ''} onClick={() => onChange({ ...draft, visibility: 'github' })}>GitHub</button>
           </div>
         )}
-        <span className="spacer" />
-        {onDelete && <button className="btn danger-ghost" onClick={onDelete}><Icon name="trash" size={14} />Delete</button>}
-        <button className="btn ghost" onClick={onCancel}>Cancel</button>
-        <button className="btn primary" disabled={!draft.body.trim()} onClick={onSave}>{github && draft.visibility === 'github' ? 'Save draft' : 'Save'} <kbd>⌘↵</kbd></button>
+        <span className="composer-actions">
+          {onDelete && <button className="btn danger-ghost" onClick={onDelete}><Icon name="trash" size={14} />Delete</button>}
+          <button className="btn ghost" onClick={onCancel}>Cancel</button>
+          <button className="btn primary" disabled={!draft.body.trim()} onClick={onSave}>{github && draft.visibility === 'github' ? 'Save draft' : 'Save'} <kbd>⌘↵</kbd></button>
+        </span>
       </div>
     </div>
   )

@@ -11,6 +11,7 @@
   --add:#73c991; --del:#ff8a93; --on-status:#1e1e1e; --edge:#5b6068; --edge-hi:var(--accent); --edge-cycle:#f85149; --edge-dep:#4daafc; --edge-user:#e07bc8; --minimap-mask:rgba(0,0,0,.55);
   --cat-main:#4daafc; --cat-test:#c39ae6; --cat-docs:#4ec9b0; --cat-other:#a3a3a3;
   --danger:#f85149; --shadow:0 8px 28px rgba(0,0,0,.5);
+  --cmt:#d29922; --cmt-bg:rgba(210,153,34,.18); --cmt-bg-open:rgba(210,153,34,.32);
   color-scheme: dark;
 }
 [data-theme=light] {
@@ -26,6 +27,7 @@
   --add:#116329; --del:#b31d28; --on-status:#ffffff; --edge:#b4b9be; --edge-cycle:#cf222e; --edge-dep:#0969da; --edge-user:#a3307b; --minimap-mask:rgba(240,240,240,.6);
   --cat-main:#0860c4; --cat-test:#6639ba; --cat-docs:#176a70; --cat-other:#6e7781;
   --danger:#cf222e; --shadow:0 8px 28px rgba(0,0,0,.15);
+  --cmt:#9a6700; --cmt-bg:rgba(212,167,44,.22); --cmt-bg-open:rgba(212,167,44,.40);
   color-scheme: light;
 }
 :root {
@@ -263,18 +265,21 @@ textarea { width: 100%; resize: vertical; }
 .cr-reviewed-text { opacity: .45; }
 .monaco-editor .cldr.insert-sign, .monaco-editor .cldr.delete-sign { justify-content: center; } /* Monaco lays the sign out as a flex box */
 .monaco-editor .view-zones { pointer-events: auto; }
-.cr-cmt { background: color-mix(in srgb, var(--accent) 14%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
-.cr-cmt.open { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+/* commented code is amber: apart from the blue selection and the green/red diff, in both themes */
+.cr-cmt { background: var(--cmt-bg); border-bottom: 2px solid var(--cmt); }
+.cr-cmt.open { background: var(--cmt-bg-open); }
 .cr-cmt-text { cursor: pointer; }
+.monaco-editor .line-numbers.cr-cmt-ln { color: var(--cmt); font-weight: 600; }
 .line-zone { position: absolute; }
-.cmt-zone { padding: 4px 12px 6px; font-family: var(--font-ui); display: grid; gap: 4px; }
-.comment-card { background: var(--bg-raised); border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: var(--r-2); padding: 4px 8px; max-width: min(720px, 100%); }
+.cmt-zone { padding: 4px 12px 6px; font-family: var(--font-ui); display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.comment-card { background: var(--bg-raised); border: 1px solid var(--border-strong); border-left: 3px solid var(--cmt); border-radius: var(--r-2); padding: 6px 10px; max-width: min(720px, 100%); }
 .comment-meta { font-size: 11px; color: var(--fg-3); display: flex; align-items: center; gap: 6px; }
-.composer.inline { border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: var(--r-2); max-width: min(720px, 100%); }
+.composer.inline { border: 1px solid var(--border-strong); border-left: 3px solid var(--cmt); border-radius: var(--r-2); max-width: min(720px, 100%); }
 .cmt-pop { height: 24px; padding: 0 8px; font-size: 12px; margin-top: 2px; box-shadow: var(--shadow); white-space: nowrap; }
-.comment-body { white-space: pre-wrap; color: var(--fg-1); font-size: 13px; }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-1); font-size: 13px; }
 .composer { flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--bg-raised); padding: 8px 12px; display: grid; gap: 6px; }
-.composer-foot { display: flex; align-items: center; gap: 8px; }
+.composer-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } /* a narrow pane wraps it; overflowing would scroll the editor sideways */
+.composer-actions { display: flex; gap: 8px; margin-left: auto; }
 
 /* timeline */
 .timeline { flex: 1; display: flex; align-items: center; gap: 12px; overflow-x: auto; min-width: 0; padding: 6px 8px 14px; }
