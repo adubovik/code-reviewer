@@ -4,7 +4,7 @@ import { Delta } from './Graph'
 import { Icon } from './icons'
 import { COMMANDS } from './keys'
 import { reveal, useStore, visibleFiles } from './store'
-import { GLYPH, ago, formatQuestions, fuzzy, matchPath, plural, splitPath } from './util'
+import { GLYPH, ago, fuzzy, matchPath, plural, splitPath } from './util'
 
 function Highlight({ text, idx }: { text: string; idx: Set<number> }) {
   return <>{[...text].map((ch, i) => (idx.has(i) ? <b key={i} className="hl">{ch}</b> : ch))}</>
@@ -164,116 +164,10 @@ export function CommentsDrawer() {
   )
 }
 
-/** ⌥⇧L: the questions left for an LLM, numbered, to copy as one prompt — all, or a selection (⇧-click for a range). */
-export function AskLlm() {
-  const sid = useStore((s) => s.sid)
-  const qs = useStore((s) => s.questions)
-  const { set, setActive, run, loadComments, toast } = useStore.getState()
-  const [picked, setPicked] = useState<Set<number>>(new Set())
-  const last = useRef<number | null>(null)    // index of the last ticked box, where a ⇧-click range starts
-  const edits = useRef(new Map<number, string>()) // unsaved bodies: saved on blur, and on close (Esc unmounts before blur)
-  const save = (id: number) => {
-    const body = edits.current.get(id)
-    edits.current.delete(id)
-    if (body === undefined || !body.trim() || body === qs.find((q) => q.id === id)?.body) return
-    run(api.editComment(sid!, id, { body })).then(loadComments)
-  }
-  useEffect(() => () => [...edits.current.keys()].forEach(save), []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const live = qs.filter((q) => picked.has(q.id)) // ids of deleted questions drop out
-  const tick = (i: number, shift: boolean) => {
-    const next = new Set(picked)
-    const on = !picked.has(qs[i].id)
-    const [a, b] = shift && last.current !== null ? [Math.min(last.current, i), Math.max(last.current, i)] : [i, i]
-    for (let k = a; k <= b; k++) {
-      if (on) next.add(qs[k].id)
-      else next.delete(qs[k].id)
-    }
-    last.current = i
-    setPicked(next)
-  }
-  const copy = async (only?: Set<number>) => {
-    const latest = qs.map((q) => ({ ...q, body: edits.current.get(q.id) ?? q.body }))
-    for (const id of [...edits.current.keys()]) save(id)
-    await navigator.clipboard.writeText(formatQuestions(latest, only))
-    toast(`Copied ${plural(only ? only.size : qs.length, 'question')}`, 'info')
-  }
-  const copyMain = () => copy(live.length ? new Set(live.map((q) => q.id)) : undefined)
-  const remove = async () => {
-    await run(Promise.all(live.map((q) => api.deleteComment(sid!, q.id))))
-    setPicked(new Set())
-    last.current = null
-    loadComments()
-  }
-  const open = (q: (typeof qs)[number]) => {
-    set({ modal: null })
-    setActive(q.path, true)
-    if (!q.ref && q.line) set({ jumpTo: { path: q.path, line: q.line } }) // lines of another version aren't on screen
-  }
-
-  return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
-      <div className="modal askllm" role="dialog" aria-label="Ask LLM"
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && qs.length) { e.preventDefault(); copyMain() } }}>
-        <div className="modal-head">
-          <b>Ask LLM</b><span className="muted">{plural(qs.length, 'question')}</span><span className="spacer" />
-          <button className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={() => set({ modal: null })}><Icon name="close" /></button>
-        </div>
-        <div className="ask-body">
-          {!qs.length && (
-            <div className="ask-empty">
-              <Icon name="sparkle" size={20} />
-              <b>No questions yet</b>
-              <span className="muted">Select code on either side of a diff, then click <b>Ask LLM</b>.</span>
-            </div>
-          )}
-          {qs.map((q, i) => {
-            const [dir, name] = splitPath(q.path)
-            const lines = q.end_line && q.end_line !== q.line ? `${q.line ?? 1}–${q.end_line}` : `${q.line ?? 1}`
-            return (
-              <div key={q.id} className={`ask-q${picked.has(q.id) ? ' on' : ''}`}>
-                <input type="checkbox" aria-label={`Select comment #${i + 1}`} checked={picked.has(q.id)}
-                  onChange={() => {}} onClick={(e) => tick(i, e.shiftKey)} />
-                <div className="ask-main">
-                  <div className="ask-head">
-                    <span className="ask-n">#{i + 1}</span>
-                    <button className="ask-src" title={q.ref ? 'Open the file (these lines are from an older version)' : 'Show in the diff'} onClick={() => open(q)}>
-                      <span className="ask-name">{name}<span className="ask-lines">:{lines}</span></span>
-                      <span className="pdir">{'\u200E'}{dir}{'\u200E'}</span>
-                    </button>
-                    {q.ref && <span className="tagpill mono" title={`Lines from ${q.ref}, an older version`}>@ {q.ref.slice(0, 8)}</span>}
-                    <span className="spacer" /><span className="ask-ago">{ago(q.created_at)}</span>
-                  </div>
-                  <textarea rows={Math.min(8, q.body.split('\n').length)} defaultValue={q.body} aria-label={`Comment #${i + 1}`}
-                    onChange={(e) => edits.current.set(q.id, e.target.value)} onBlur={() => save(q.id)} />
-                </div>
-              </div>
-            )
-          })}
-        </div>
-        {qs.length > 0 && <div className="ask-foot">
-          <button className="btn ghost" onClick={() => setPicked(live.length === qs.length ? new Set() : new Set(qs.map((q) => q.id)))}>
-            {live.length === qs.length ? 'Select none' : 'Select all'}
-          </button>
-          <span className="muted small">{live.length ? `${live.length} selected` : qs.length > 1 && '⇧-click selects a range'}</span>
-          <span className="spacer" />
-          {live.length > 0 && <>
-            <button className="btn danger-ghost" title="Remove the selected questions as outdated" onClick={remove}><Icon name="trash" size={14} />Remove</button>
-            <button className="btn ghost" onClick={() => copy()}><Icon name="copy" size={14} />Copy all</button>
-          </>}
-          <button className="btn primary" onClick={copyMain}>
-            <Icon name="copy" size={14} />{live.length ? `Copy ${live.length} selected` : 'Copy all'} <kbd>⌘↵</kbd>
-          </button>
-        </div>}
-      </div>
-    </div>
-  )
-}
-
 const HELP: [string, string[], [string, string][]][] = [
   ['Navigate', ['open', 'commands', 'nextFile', 'prevFile', 'nextHunk', 'prevHunk', 'sessions'], []],
-  ['Review', ['reviewFile', 'reviewHunk', 'undo', 'quickwins', 'comment', 'comments', 'askllm'],
-    [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number'], ['Ask an LLM about code', 'select it, then Ask LLM']]],
+  ['Review', ['reviewFile', 'reviewHunk', 'undo', 'quickwins', 'comment', 'comments'],
+    [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number']]],
   ['Diff', ['inline', 'wrap', 'range'], []],
   ['Graph & filters', ['view', 'attention', 'reviewed', 'catMain', 'catTest', 'catDocs', 'catOther', 'reflow', 'fit', 'focus'],
     [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click'],

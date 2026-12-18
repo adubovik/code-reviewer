@@ -1,4 +1,4 @@
-import type { Comment, Point, Status } from './api'
+import type { Status } from './api'
 
 export const GLYPH: Record<Status, string> = { pending: '○', partial: '◐', reviewed: '✓', invalidated: '↻' }
 
@@ -73,22 +73,4 @@ export function matchPath(q: string, path: string): { idx: number[]; score: numb
   if (pa >= 0) return { idx: run(pa), score: 4e4 + path.length }
   const f = fuzzy(ql, path)
   return f && { idx: f, score: 5e4 + f[f.length - 1] - f[0] }
-}
-
-type Question = Pick<Comment, 'id' | 'path' | 'line' | 'end_line' | 'ref' | 'body'>
-
-/** "path:12-18 @ <ref>": where a question points, as an LLM with the repo checked out can find it. */
-export const questionSource = (q: Question) =>
-  `${q.path}:${q.line ?? 1}${q.end_line && q.end_line !== q.line ? `-${q.end_line}` : ''}${q.ref ? ` @ ${q.ref}` : ''}`
-
-/** The questions as one prompt. Numbers stay those of the full list, so a copied subset still matches the screen. */
-export function formatQuestions(qs: Question[], only?: Set<number>): string {
-  return qs.flatMap((q, i) => (only && !only.has(q.id) ? [] : [`Comment #${i + 1}:\n${questionSource(q)}\n${q.body.trim()}`])).join('\n\n')
-}
-
-/** The git ref to cite for lines of the version at `p`; null when it is the PR branch's latest version (no ref needed). */
-export function versionRef(p: Point, headHash: string): string | null {
-  // TODO(you): see the request in the chat
-  void p; void headHash
-  return null
 }

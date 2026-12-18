@@ -5,7 +5,7 @@ import { DiffPanel, nextUnreviewed } from './DiffPanel'
 import { Delta, Graph } from './Graph'
 import { Icon, Logo } from './icons'
 import { COMMANDS, toggleTheme, useTheme } from './keys'
-import { AskLlm, CommentsDrawer, Help, QuickOpen, Settings, Toasts, useAutoRefresh } from './Overlays'
+import { CommentsDrawer, Help, QuickOpen, Settings, Toasts, useAutoRefresh } from './Overlays'
 import { QuickWins } from './QuickWins'
 import { changeKind, useStore } from './store'
 import { plural } from './util'
@@ -86,7 +86,6 @@ export function Session({ sid, file }: { sid: number; file: string | null }) {
       {modal === 'quickwins' && <QuickWins />}
       {modal === 'help' && <Help />}
       {modal === 'settings' && <Settings />}
-      {modal === 'askllm' && <AskLlm />}
       <Toasts />
     </div>
   )

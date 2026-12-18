@@ -8,7 +8,7 @@ import { graphInfo } from './derive'
 import { useTheme } from './keys'
 import { changeKind, useStore } from './store'
 import { Timeline } from './Timeline'
-import { GLYPH, monacoLang, plural, questionSource, splitPath, statusLabel, versionRef } from './util'
+import { GLYPH, monacoLang, plural, splitPath, statusLabel } from './util'
 
 type Ed = M.editor.ICodeEditor
 
@@ -73,14 +73,13 @@ export function DiffPanel() {
   const isPr = useStore((s) => !!s.st?.session.pr)
   const info = useStore((s) => s.st?.files.find((f) => f.path === s.active))
   const comments = useStore((s) => s.comments)
-  const questions = useStore((s) => s.questions)
   const { review, unreview, hunks: hunkAction, run, loadComments, set } = useStore.getState()
 
   const [d, setD] = useState<FileDetail | null>(null)
   const [range, setRange] = useState<[string, string] | null>(null)
   const [changes, setChanges] = useState<Hunk[]>([])
   const [cur, setCur] = useState(0)
-  const [composer, setComposer] = useState<{ line: number | null; end?: number | null; ref?: string | null; id?: number; body: string; visibility: string } | null>(null)
+  const [composer, setComposer] = useState<{ line: number | null; id?: number; body: string; visibility: string } | null>(null)
   const theme = useTheme()
   const [ready, setReady] = useState(false) // Monaco shows undecorated text until its first diff; cover it
   const [editorWidth, setEditorWidth] = useState(0) // re-measure comment zones when the editor is resized
@@ -90,7 +89,6 @@ export function DiffPanel() {
   const decoIds = useRef<M.editor.IEditorDecorationsCollection | null>(null)
   const zoneClicks = useRef(new Map<string, (e: MouseEvent) => void>())
   const chunkClick = useRef<(line: number) => void>(() => {})
-  const ask = useRef<(ed: Ed, side: 'from' | 'to') => void>(() => {})
 
   useEffect(() => setReady(false), [active])
 
@@ -140,7 +138,7 @@ export function DiffPanel() {
     (from.hash === d.anchor_hash || from.hash === d.reviewed_hash || from.id === lastRev?.id)
   const atHead = !!d && to?.hash === d.head_hash
   const plain = !!d && original === '' && modified !== '' && from?.kind === 'base'
-  const fileComments = useMemo(() => [...comments, ...questions].filter((c) => c.path === active && !c.ref), [comments, questions, active])
+  const fileComments = useMemo(() => comments.filter((c) => c.path === active), [comments, active])
 
   // Chunks with unreviewed lines. Monaco and the server (difflib) can place the same pure deletion a line or two
   // apart, so a pending range that overlaps no chunk belongs to the nearest one (the server matches the same way).
@@ -173,10 +171,7 @@ export function DiffPanel() {
       const li = mod.getLayoutInfo()
       const width = li.contentWidth - li.verticalScrollbarWidth
       const byLine = new Map<number, Comment[]>()
-      for (const c of fileComments) {
-        const at = c.end_line ?? c.line // a question sits under the lines it asks about
-        if (at) byLine.set(at, [...(byLine.get(at) || []), c])
-      }
+      for (const c of fileComments) if (c.line) byLine.set(c.line, [...(byLine.get(c.line) || []), c])
       for (const [line, cs] of byLine) {
         const node = document.createElement('div') // Monaco owns this node's size and position
         const box = document.createElement('div')  // ours: as wide as the visible code, not the scroll width
@@ -188,8 +183,7 @@ export function DiffPanel() {
           card.className = 'comment-card'
           const meta = document.createElement('div')
           meta.className = 'comment-meta'
-          meta.textContent = c.visibility === 'llm' ? `Ask LLM · ${questionSource(c).split(':').pop()}`
-            : c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'
+          meta.textContent = c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'
           const body = document.createElement('div')
           body.className = 'comment-body'
           body.textContent = c.body
@@ -208,7 +202,7 @@ export function DiffPanel() {
             const cards = [...node.querySelectorAll('.comment-card')]
             const k = Math.max(0, cards.findIndex((el) => el.getBoundingClientRect().bottom >= e.clientY))
             const c = cs[k]
-            setComposer({ line: c.line, end: c.end_line, ref: c.ref, id: c.id, body: c.body, visibility: c.visibility })
+            setComposer({ line: c.line, id: c.id, body: c.body, visibility: c.visibility })
           },
         })
       }
@@ -253,8 +247,6 @@ export function DiffPanel() {
     decoIds.current = null
     editor.onDidUpdateDiff(() => { setChanges((editor.getLineChanges() || []).map(toHunk)); setReady(true) })
     hookEditor(editor.getModifiedEditor(), monaco)
-    askButton(orig, monaco, 'from')
-    askButton(editor.getModifiedEditor(), monaco, 'to')
   }
   const onPlainMount = (editor: M.editor.IStandaloneCodeEditor, monaco: Monaco) => {
     modRef.current = editor
@@ -264,21 +256,6 @@ export function DiffPanel() {
     setChanges([])
     setReady(true)
     hookEditor(editor, monaco)
-    askButton(editor, monaco, 'to')
-  }
-  // "Ask LLM" floats under a selection, on either side of the diff
-  const askButton = (ed: Ed, monaco: Monaco, side: 'from' | 'to') => {
-    const node = document.createElement('button')
-    node.className = 'btn primary ask-pop'
-    node.textContent = 'Ask LLM'
-    node.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); ask.current(ed, side) } // before Monaco clears the selection
-    let at: M.IPosition | null = null
-    const widget: M.editor.IContentWidget = {
-      getId: () => `ask-llm-${side}`, getDomNode: () => node,
-      getPosition: () => at && { position: at, preference: [monaco.editor.ContentWidgetPositionPreference.BELOW, monaco.editor.ContentWidgetPositionPreference.ABOVE] },
-    }
-    ed.addContentWidget(widget)
-    ed.onDidChangeCursorSelection((e) => { at = e.selection.isEmpty() ? null : e.selection.getEndPosition(); ed.layoutContentWidget(widget) })
   }
   const hookEditor = (ed: Ed, monaco: Monaco) => {
     ed.onDidLayoutChange((l) => setEditorWidth(l.contentWidth))
@@ -303,16 +280,6 @@ export function DiffPanel() {
     const n = modRef.current?.getModel()?.getLineCount() ?? 1
     const i = changes.findIndex((h) => glyphLine(h, n) === line)
     if (i >= 0) { setCur(i); act(i, reviewed(i) ? 'unreview' : 'review') }
-  }
-
-  ask.current = (ed, side) => {
-    const s = ed.getSelection()
-    const p = side === 'from' ? from : to
-    if (!s || s.isEmpty() || !p || !d) return
-    // a drag down to the start of the next line selects whole lines: that next line isn't part of it
-    const end = s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber
-    setComposer({ line: s.startLineNumber, end, ref: versionRef(p, d.head_hash), body: '', visibility: 'llm' })
-    ed.setPosition(s.getStartPosition()) // collapse the selection: hides the button
   }
 
   // hunk navigation
@@ -370,12 +337,11 @@ export function DiffPanel() {
   const total = d.chunks
   const done = Math.max(0, total - d.pending.length)
   const lang = monacoLang(active)
-  const llm = composer?.visibility === 'llm'
   const saveComment = async () => {
     if (!composer || !sid || !composer.body.trim()) return
-    if (composer.visibility !== 'llm') try { localStorage.setItem('commentVisibility', composer.visibility) } catch { /* ignore */ }
+    try { localStorage.setItem('commentVisibility', composer.visibility) } catch { /* ignore */ }
     if (composer.id) await run(api.editComment(sid, composer.id, { body: composer.body, visibility: composer.visibility }))
-    else await run(api.addComment(sid, { path: active, line: composer.line, end_line: composer.end ?? undefined, ref: composer.ref, body: composer.body, visibility: composer.visibility }))
+    else await run(api.addComment(sid, { path: active, line: composer.line, body: composer.body, visibility: composer.visibility }))
     setComposer(null)
     loadComments()
   }
@@ -409,9 +375,6 @@ export function DiffPanel() {
           </div>
         )}
         <button className={`btn ghost toggle${wrap ? ' on' : ''}`} aria-pressed={wrap} title="Toggle word wrap (⌥Z)" onClick={() => toggleWrap()}>Wrap</button>
-        <button className="btn ghost" title="Questions for an LLM (⌥⇧L) — select code to add one" onClick={() => set({ modal: 'askllm' })}>
-          <Icon name="sparkle" size={14} /><span className="lbl">Ask LLM</span>{questions.length > 0 && <span className="count">{questions.length}</span>}
-        </button>
         <button className="btn ghost" title="Add a comment at the cursor (⌥C) — or click a line number" onClick={() => diffCommands.comment?.()}><Icon name="comment" size={14} /><span className="lbl">{read ? 'Note' : 'Comment'}</span></button>
         {d.has_revs && <button className="btn ghost" title="Undo the latest review of this file" onClick={() => unreview([active])}><Icon name="undo" size={14} /><span className="lbl">Undo</span></button>}
         <button className="btn primary" disabled={!atHead || status === 'reviewed'}
@@ -429,18 +392,17 @@ export function DiffPanel() {
       {composer && (
         <div className="composer">
           <div className="composer-head">
-            {llm ? <>{composer.id ? 'Edit question' : 'Ask LLM'} · <code>{questionSource({ id: 0, path: active, line: composer.line, end_line: composer.end ?? null, ref: composer.ref ?? null, body: '' })}</code></>
-              : <>{composer.id ? 'Edit comment' : 'New comment'} {composer.line ? `· line ${composer.line}` : '· file note'}</>}
-            {!llm && !atHead && composer.line && <span className="warn"> · lines refer to the head version</span>}
+            {composer.id ? 'Edit comment' : 'New comment'} {composer.line ? `· line ${composer.line}` : '· file note'}
+            {!atHead && composer.line && <span className="warn"> · lines refer to the head version</span>}
           </div>
-          <textarea autoFocus rows={3} value={composer.body} placeholder={llm ? 'Your question about these lines…' : read ? 'A note in the margin…' : 'Leave a comment…'}
+          <textarea autoFocus rows={3} value={composer.body} placeholder={read ? 'A note in the margin…' : 'Leave a comment…'}
             onChange={(e) => setComposer({ ...composer, body: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); saveComment() }
               if (e.key === 'Escape') { e.stopPropagation(); setComposer(null) }
             }} />
           <div className="composer-foot">
-            {isPr && !llm && (
+            {isPr && (
               <div className="seg" role="group" aria-label="Visibility">
                 <button className={composer.visibility === 'private' ? 'on' : ''} onClick={() => setComposer({ ...composer, visibility: 'private' })}>Private</button>
                 <button className={composer.visibility === 'github' ? 'on' : ''} onClick={() => setComposer({ ...composer, visibility: 'github' })}>GitHub</button>
