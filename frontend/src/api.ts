@@ -91,8 +91,10 @@ export interface Comment {
   id: number
   path: string
   line: number | null
+  end_line: number | null
+  ref: string | null          // git ref of the version the lines refer to; null = head
   body: string
-  visibility: 'private' | 'github'
+  visibility: 'private' | 'github' | 'llm'
   state: 'draft' | 'published'
   head_sha: string
   created_at: number
@@ -143,7 +145,7 @@ export const api = {
   restore: (id: number, items: Snapshot[]) => req('POST', `${s(id)}/restore`, { items }),
   quickwins: (id: number) => req<QuickWinGroup[]>('GET', `${s(id)}/quickwins`),
   comments: (id: number) => req<Comment[]>('GET', `${s(id)}/comments`),
-  addComment: (id: number, c: { path: string; line: number | null; body: string; visibility: string }) =>
+  addComment: (id: number, c: { path: string; line: number | null; end_line?: number; ref?: string | null; body: string; visibility: string }) =>
     req<{ id: number }>('POST', `${s(id)}/comments`, c),
   editComment: (id: number, cid: number, c: { body?: string; visibility?: string }) =>
     req('PATCH', `${s(id)}/comments/${cid}`, c),

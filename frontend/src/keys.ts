@@ -60,6 +60,7 @@ export const COMMANDS: Cmd[] = [
   cmd('fit', 'Fit graph to view', '0', { code: 'Digit0', alt: true }, () => tick('fitTick')),
   cmd('focus', 'Center graph on open file', 'L', { code: 'KeyL', alt: true }, () => S().set({ focusTick: S().focusTick + 1 })),
   cmd('comment', 'Comment at cursor', 'C', { code: 'KeyC', alt: true }, () => diffCommands.comment?.()),
+  cmd('askllm', 'Ask LLM: questions to copy', 'L', { code: 'KeyL', alt: true, shift: true }, () => S().set({ modal: S().modal === 'askllm' ? null : 'askllm' })),
   cmd('comments', 'Comments panel', 'C', { code: 'KeyC', alt: true, shift: true }, () => S().set({ drawer: !S().drawer })),
   cmd('range', 'Timeline: back to default range', 'T', { code: 'KeyT', alt: true }, () => diffCommands.resetRange?.()),
   cmd('refresh', 'Check for new commits', 'R', { code: 'KeyR', alt: true, shift: true }, () => S().refresh()),
@@ -98,7 +99,7 @@ export function onKeyDown(e: KeyboardEvent) {
   const c = e.code && COMMANDS.find((x) => x.binds.some((b) => b.code === e.code && !!b.mod === mod && !!b.alt === e.altKey && !!b.shift === e.shiftKey))
   if (!c || (!s.sid && c.id !== 'theme')) return // only the theme toggle works outside a session
   if (typing(e) && !c.global) return
-  if (s.modal && c.id !== s.modal && !['open', 'commands', 'help', 'settings', 'quickwins', 'theme', 'undo'].includes(c.id)) return
+  if (s.modal && c.id !== s.modal && !['open', 'commands', 'help', 'settings', 'quickwins', 'askllm', 'theme', 'undo'].includes(c.id)) return
   e.preventDefault()
   e.stopPropagation()
   c.run()

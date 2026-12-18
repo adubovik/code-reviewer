@@ -178,6 +178,8 @@ def quickwins(sid: int):
 class CommentIn(BaseModel):
     path: str
     line: int | None = None
+    end_line: int | None = None
+    ref: str | None = None
     body: str
     visibility: str = "private"
 
@@ -197,9 +199,10 @@ def comments(sid: int):
 def add_comment(sid: int, body: CommentIn):
     ctx = service.resolve(service.get_session(sid))
     with db() as c:
-        cid = c.execute("INSERT INTO comment(session_id, path, line, body, visibility, state, head_sha, created_at) "
-                        "VALUES (?,?,?,?,?,?,?,?)", (sid, body.path, body.line, body.body, body.visibility, "draft",
-                                                     ctx[0], now())).lastrowid
+        cid = c.execute("INSERT INTO comment(session_id, path, line, end_line, ref, body, visibility, state, head_sha, "
+                        "created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (sid, body.path, body.line, body.end_line, body.ref, body.body, body.visibility, "draft",
+                         ctx[0], now())).lastrowid
     return {"id": cid}
 
 

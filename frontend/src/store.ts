@@ -19,6 +19,7 @@ interface Store {
   busy: number
   toasts: Toast[]
   comments: Comment[]
+  questions: Comment[]       // 'llm' comments: kept out of the comments panel, listed by Ask LLM
   prefs: UiPrefs
   sideBySide: boolean
   wrap: boolean
@@ -30,7 +31,7 @@ interface Store {
   focusTick: number          // center graph on active node
   jumpTo: { path: string; line: number } | null // a comment to show: the diff unfolds and centres its line
   fileTick: number           // bump to reload the open diff
-  modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions' | 'settings'
+  modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions' | 'settings' | 'askllm'
   drawer: boolean
   banner: string | null
   undoStack: Snapshot[][]    // per review action, the files' state before it
@@ -82,7 +83,7 @@ function readBool(key: string, dflt: boolean) {
 let toastId = 0
 
 export const useStore = create<Store>((set, get) => ({
-  sid: null, st: null, active: null, busy: 0, toasts: [], comments: [], prefs: DEFAULT_PREFS,
+  sid: null, st: null, active: null, busy: 0, toasts: [], comments: [], questions: [], prefs: DEFAULT_PREFS,
   sideBySide: readBool('sideBySide', true), wrap: readBool('wrap', false), diffFontSize: readNum('diffFontSize', 13), selection: [], order: [], reflowTick: 0, fitTick: 0, focusTick: 0, jumpTo: null,
   fileTick: 0, modal: null, drawer: false, banner: null, undoStack: [],
 
@@ -101,7 +102,7 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async load(sid) {
-    if (get().sid !== sid) set({ sid, st: null, prefs: readPrefs(sid), selection: [], comments: [], banner: null, undoStack: [] })
+    if (get().sid !== sid) set({ sid, st: null, prefs: readPrefs(sid), selection: [], comments: [], questions: [], banner: null, undoStack: [] })
     const st = await get().run(api.state(sid))
     if (st && get().sid === sid) set({ st })
     get().loadComments()
@@ -177,8 +178,8 @@ export const useStore = create<Store>((set, get) => ({
   async loadComments() {
     const sid = get().sid
     if (!sid) return
-    const comments = await get().run(api.comments(sid))
-    if (comments && get().sid === sid) set({ comments })
+    const all = await get().run(api.comments(sid))
+    if (all && get().sid === sid) set({ comments: all.filter((c) => c.visibility !== 'llm'), questions: all.filter((c) => c.visibility === 'llm') })
   },
 
   toast(text, kind = 'error', action) {
