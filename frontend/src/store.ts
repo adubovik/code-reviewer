@@ -28,7 +28,7 @@ interface Store {
   reflowTick: number
   fitTick: number
   focusTick: number          // center graph on active node
-  jumpTo: { path: string; line: number } | null // a comment to show: the diff unfolds and centres its line
+  jumpTo: { path: string; line: number; id?: number } | null // a comment to show: the diff unfolds and centres its line
   fileTick: number           // bump to reload the open diff
   modal: null | 'open' | 'commands' | 'quickwins' | 'help' | 'sessions' | 'settings'
   drawer: boolean

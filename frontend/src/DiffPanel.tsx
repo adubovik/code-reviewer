@@ -1,6 +1,7 @@
 import { DiffEditor, Editor, type Monaco } from '@monaco-editor/react'
 import type * as M from 'monaco-editor'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { api, type Comment, type FileDetail, type Hunk } from './api'
 import { Delta } from './Graph'
 import { Icon } from './icons'
@@ -8,9 +9,13 @@ import { graphInfo } from './derive'
 import { useTheme } from './keys'
 import { changeKind, useStore } from './store'
 import { Timeline } from './Timeline'
-import { GLYPH, monacoLang, plural, splitPath, statusLabel } from './util'
+import { GLYPH, ago, monacoLang, plural, splitPath, statusLabel, versionRef } from './util'
 
 type Ed = M.editor.ICodeEditor
+type Side = 'orig' | 'mod'
+type Span = Pick<Comment, 'line' | 'end_line' | 'start_col' | 'end_col'>
+/** A comment being written (no id) or edited, on one side of the diff. */
+type Draft = Span & Pick<Comment, 'ref' | 'body' | 'visibility'> & { side: Side; id?: number }
 
 /** Commands the global keymap can call on the open diff. */
 export const diffCommands: Partial<Record<'nextHunk' | 'prevHunk' | 'reviewHunk' | 'reviewFile' | 'comment' | 'resetRange', () => void>> = {}
@@ -34,33 +39,65 @@ function overlaps(a: [number, number], b: [number, number]) {
   return lo < hi || ((a[0] === a[1] || b[0] === b[1]) && lo <= hi)
 }
 
-/** Map a modified-side line number to the original side using the diff's hunks. */
-function modToOrig(line: number, hunks: Hunk[]): number {
-  let delta = 0
-  for (const [os, oe, ms, me] of hunks) {
-    if (ms >= line) break
-    delta += oe - os - (me - ms)
+/** A span's exact range in `ed`; whole lines when it has no columns. */
+function rangeOf(ed: Ed, c: Span): M.IRange {
+  const end = c.end_line ?? c.line ?? 1
+  return { startLineNumber: c.line ?? 1, startColumn: c.start_col ?? 1, endLineNumber: end, endColumn: c.end_col ?? ed.getModel()?.getLineMaxColumn(end) ?? 1 }
+}
+
+const inRange = (r: M.IRange, l: number, col: number) =>
+  (l > r.startLineNumber || (l === r.startLineNumber && col >= r.startColumn)) && (l < r.endLineNumber || (l === r.endLineNumber && col <= r.endColumn))
+
+let zoneSeq = 0
+
+/** Put `host` between two lines of `ed`, after line `after`: a view zone keeps the room, and `host` sits in an overlay
+ *  widget on top of it, as Monaco's text layer would swallow clicks and keys inside the zone itself. */
+function attachZone(ed: Ed, after: number, host: HTMLElement): () => void {
+  const id = `cr-zone-${++zoneSeq}`
+  host.className = 'line-zone'
+  host.style.top = '-100000px' // until Monaco places the zone
+  const place = () => {
+    const l = ed.getLayoutInfo()
+    host.style.left = `${l.contentLeft}px`
+    host.style.width = `${l.contentWidth - l.verticalScrollbarWidth}px`
   }
-  return Math.max(0, line + delta)
+  place()
+  const widget: M.editor.IOverlayWidget = { getId: () => id, getDomNode: () => host, getPosition: () => null }
+  ed.addOverlayWidget(widget)
+  const zone: M.editor.IViewZone = {
+    afterLineNumber: after, heightInPx: host.offsetHeight, domNode: document.createElement('div'),
+    onDomNodeTop: (top) => { host.style.top = `${top}px` }, // -1e6 while scrolled out or folded away
+  }
+  let zid = ''
+  ed.changeViewZones((a) => { zid = a.addZone(zone) })
+  const ro = new ResizeObserver(() => {
+    if (host.offsetHeight === zone.heightInPx) return
+    zone.heightInPx = host.offsetHeight
+    ed.changeViewZones((a) => a.layoutZone(zid))
+  })
+  ro.observe(host)
+  const sub = ed.onDidLayoutChange(place)
+  return () => {
+    ro.disconnect()
+    sub.dispose()
+    try {
+      ed.changeViewZones((a) => a.removeZone(zid))
+      ed.removeOverlayWidget(widget)
+    } catch { /* the editor went first (a new range remounts it), taking its zones with it */ }
+  }
+}
+
+/** React content between two lines of an editor. */
+function LineZone({ ed, after, children }: { ed: Ed; after: number; children: ReactNode }) {
+  const [host] = useState(() => document.createElement('div'))
+  useLayoutEffect(() => attachZone(ed, after, host), [ed, after, host])
+  return createPortal(children, host)
 }
 
 /** Gutter line that carries a chunk's glyph: its first added line, or for a pure deletion the line right after it
  *  (where inline mode shows the removed lines), or the last line when the deletion is at the end. */
 function glyphLine(h: Hunk, lines: number): number {
   return h[3] > h[2] ? h[2] + 1 : Math.max(1, Math.min(lines, h[2] + 1))
-}
-
-// Monaco's text layer sits above view zones, so clicks are routed via editor.onMouseDown -> zone id -> onClick.
-interface Zone { after: number; origAfter?: number; height: number; node: HTMLElement; onClick?: (e: MouseEvent) => void }
-
-function applyZones(ed: Ed | null, ids: string[], zones: { after: number; height: number; node: HTMLElement }[]): string[] {
-  if (!ed) return []
-  const out: string[] = []
-  ed.changeViewZones((acc) => {
-    ids.forEach((id) => acc.removeZone(id))
-    for (const z of zones) out.push(acc.addZone({ afterLineNumber: z.after, heightInPx: z.height, domNode: z.node, suppressMouseDown: false }))
-  })
-  return out
 }
 
 export function DiffPanel() {
@@ -79,16 +116,19 @@ export function DiffPanel() {
   const [range, setRange] = useState<[string, string] | null>(null)
   const [changes, setChanges] = useState<Hunk[]>([])
   const [cur, setCur] = useState(0)
-  const [composer, setComposer] = useState<{ line: number | null; id?: number; body: string; visibility: string } | null>(null)
+  const [composer, setComposer] = useState<Draft | null>(null)
+  const [open, setOpen] = useState<Set<number>>(new Set()) // comments shown under their code (else just highlighted)
+  const [eds, setEds] = useState<{ orig: Ed | null; mod: Ed } | null>(null)
   const theme = useTheme()
   const [ready, setReady] = useState(false) // Monaco shows undecorated text until its first diff; cover it
-  const [editorWidth, setEditorWidth] = useState(0) // re-measure comment zones when the editor is resized
   const modRef = useRef<Ed | null>(null)
   const origRef = useRef<Ed | null>(null)
-  const zoneIds = useRef<{ mod: string[]; orig: string[] }>({ mod: [], orig: [] })
   const decoIds = useRef<M.editor.IEditorDecorationsCollection | null>(null)
-  const zoneClicks = useRef(new Map<string, (e: MouseEvent) => void>())
+  const cmtDecos = useRef(new Map<Ed, M.editor.IEditorDecorationsCollection>())
   const chunkClick = useRef<(line: number) => void>(() => {})
+  const cmtClick = useRef<(side: Side, line: number, col: number) => void>(() => {})
+  const draft = useRef<(side: Side, s: M.IRange) => void>(() => {})
+  const paneRefs = useRef<Record<Side, string | null | undefined>>({ orig: undefined, mod: undefined })
 
   useEffect(() => setReady(false), [active])
 
@@ -102,7 +142,7 @@ export function DiffPanel() {
         // the server's default (from the last review) applies when a file is opened; while it stays open, the range
         // the user is in is kept, so a chunk just reviewed dims in place instead of vanishing
         setRange((rg) => (prev?.path === r.path && rg && rg.every((id) => r.points.some((p) => p.id === id)) ? rg : r.default))
-        if (prev?.path !== r.path) { setCur(0); setComposer(null) }
+        if (prev?.path !== r.path) { setCur(0); setComposer(null); setOpen(new Set()) }
         return r
       })
     })
@@ -122,9 +162,13 @@ export function DiffPanel() {
   useEffect(() => {
     if (!jumpTo || jumpTo.path !== active || !ready) return
     setUnfold(true)
-    requestAnimationFrame(() => requestAnimationFrame(() => modRef.current?.revealLineInCenter(jumpTo.line)))
+    const id = jumpTo.id
+    if (id) setOpen((o) => new Set(o).add(id))
+    const c = id && comments.find((x) => x.id === id)
+    const ed = c && c.ref !== paneRefs.current.mod && c.ref === paneRefs.current.orig ? origRef.current : modRef.current
+    requestAnimationFrame(() => requestAnimationFrame(() => ed?.revealLineInCenter(jumpTo.line)))
     useStore.getState().set({ jumpTo: null })
-  }, [jumpTo, active, ready])
+  }, [jumpTo, active, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   // (keyed by the loaded file, not `active`: while the next file loads, `d` is still the previous one, and range ids
   // like "base" repeat across files — keying by `active` froze the previous file's text under the new file's key)
   const frozen = useRef<{ key: string; text: string } | null>(null)
@@ -138,7 +182,15 @@ export function DiffPanel() {
     (from.hash === d.anchor_hash || from.hash === d.reviewed_hash || from.id === lastRev?.id)
   const atHead = !!d && to?.hash === d.head_hash
   const plain = !!d && original === '' && modified !== '' && from?.kind === 'base'
-  const fileComments = useMemo(() => comments.filter((c) => c.path === active), [comments, active])
+  // Each side shows the comments left on its version: null = head, a sha = that commit, undefined = a review
+  // snapshot, which takes none (its lines aren't in git). In the inline view only the right side is shown.
+  const refs: Record<Side, string | null | undefined> = {
+    mod: d && to ? versionRef(to, d.head_hash) : undefined,
+    orig: d && from && !plain && sideBySide ? versionRef(from, d.head_hash) : undefined,
+  }
+  paneRefs.current = refs
+  const paneOf = (c: Comment): Side | null => (c.ref === refs.mod ? 'mod' : c.ref === refs.orig ? 'orig' : null)
+  const shown = comments.flatMap((c) => { const side = c.path === active && paneOf(c); return side ? [{ c, side }] : [] })
 
   // Chunks with unreviewed lines. Monaco and the server (difflib) can place the same pure deletion a line or two
   // apart, so a pending range that overlaps no chunk belongs to the nearest one (the server matches the same way).
@@ -162,55 +214,10 @@ export function DiffPanel() {
     hunkAction([{ path: active, action, anchor_hash: d.anchor_hash, head_hash: d.head_hash, hunks: [changes[i]] }])
   }, [d, active, changes, hunkAction])
 
-  // comment view zones + chunk glyphs
+  // chunk glyphs
   useEffect(() => {
     const mod = modRef.current
     if (!mod || !d) return
-    const zones: Zone[] = []
-    if (atHead) {
-      const li = mod.getLayoutInfo()
-      const width = li.contentWidth - li.verticalScrollbarWidth
-      const byLine = new Map<number, Comment[]>()
-      for (const c of fileComments) if (c.line) byLine.set(c.line, [...(byLine.get(c.line) || []), c])
-      for (const [line, cs] of byLine) {
-        const node = document.createElement('div') // Monaco owns this node's size and position
-        const box = document.createElement('div')  // ours: as wide as the visible code, not the scroll width
-        box.className = 'comment-zone'
-        box.style.width = `${width}px`
-        node.append(box)
-        for (const c of cs) {
-          const card = document.createElement('div')
-          card.className = 'comment-card'
-          const meta = document.createElement('div')
-          meta.className = 'comment-meta'
-          meta.textContent = c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'
-          const body = document.createElement('div')
-          body.className = 'comment-body'
-          body.textContent = c.body
-          card.append(meta, body)
-          box.append(card)
-        }
-        // measure the wrapped cards off-screen at the real width, so the zone never overlaps the next code line
-        box.style.cssText += ';position:absolute;visibility:hidden'
-        document.body.append(box)
-        const height = box.offsetHeight + 2
-        box.style.position = ''
-        box.style.visibility = ''
-        node.append(box)
-        zones.push({
-          after: line, origAfter: modToOrig(line, changes), height, node, onClick: (e) => {
-            const cards = [...node.querySelectorAll('.comment-card')]
-            const k = Math.max(0, cards.findIndex((el) => el.getBoundingClientRect().bottom >= e.clientY))
-            const c = cs[k]
-            setComposer({ line: c.line, id: c.id, body: c.body, visibility: c.visibility })
-          },
-        })
-      }
-    }
-    zoneIds.current.mod = applyZones(mod, zoneIds.current.mod, zones)
-    zoneClicks.current = new Map(zoneIds.current.mod.flatMap((id, k) => (zones[k].onClick ? [[id, zones[k].onClick!]] : [])))
-    zoneIds.current.orig = applyZones(sideBySide && !plain ? origRef.current : null, zoneIds.current.orig,
-      zones.map((z) => ({ after: z.origAfter ?? z.after, height: z.height, node: document.createElement('div') })))
     // one glyph per chunk in the gutter (click to review / undo); reviewed chunks are dimmed
     const chunks = reviewMode && !plain
     mod.updateOptions({ glyphMargin: chunks })
@@ -231,7 +238,24 @@ export function DiffPanel() {
     })
     if (!decoIds.current) decoIds.current = mod.createDecorationsCollection(decos)
     else decoIds.current.set(decos)
-  }, [changes, d, reviewMode, plain, cur, reviewed, act, fileComments, atHead, sideBySide, wrap, read, editorWidth])
+  }, [changes, d, reviewMode, plain, cur, reviewed, act, read])
+
+  // commented code is highlighted; a click on it shows the comment underneath
+  useEffect(() => {
+    if (!eds) return
+    for (const side of ['orig', 'mod'] as const) {
+      const ed = eds[side]
+      if (!ed) continue
+      const decos: M.editor.IModelDeltaDecoration[] = shown.filter((x) => x.side === side && x.c.line).map(({ c }) => ({
+        range: rangeOf(ed, c),
+        options: { className: `cr-cmt${open.has(c.id) ? ' open' : ''}`, inlineClassName: 'cr-cmt-text', hoverMessage: { value: open.has(c.id) ? 'Click to hide the comment' : 'Click to show the comment' } },
+      }))
+      if (composer?.side === side && !composer.id) decos.push({ range: rangeOf(ed, composer), options: { className: 'cr-cmt open' } })
+      let coll = cmtDecos.current.get(ed)
+      if (!coll) cmtDecos.current.set(ed, coll = ed.createDecorationsCollection())
+      coll.set(decos)
+    }
+  })
 
   const onDiffMount = (editor: M.editor.IStandaloneDiffEditor, monaco: Monaco) => {
     modRef.current = editor.getModifiedEditor()
@@ -243,36 +267,79 @@ export function DiffPanel() {
       const want = l.contentWidth > 0 ? 'inherit' : 'off' // hidden: just its gutter is laid out
       if (orig.getRawOptions().wordWrapOverride2 !== want) orig.updateOptions({ wordWrapOverride2: want })
     })
-    zoneIds.current = { mod: [], orig: [] }
     decoIds.current = null
     editor.onDidUpdateDiff(() => { setChanges((editor.getLineChanges() || []).map(toHunk)); setReady(true) })
-    hookEditor(editor.getModifiedEditor(), monaco)
+    hookEditor(editor.getModifiedEditor(), monaco, 'mod')
+    hookEditor(orig, monaco, 'orig')
+    setEds({ orig, mod: editor.getModifiedEditor() })
   }
   const onPlainMount = (editor: M.editor.IStandaloneCodeEditor, monaco: Monaco) => {
     modRef.current = editor
     origRef.current = null
-    zoneIds.current = { mod: [], orig: [] }
     decoIds.current = null
     setChanges([])
     setReady(true)
-    hookEditor(editor, monaco)
+    hookEditor(editor, monaco, 'mod')
+    setEds({ orig: null, mod: editor })
   }
-  const hookEditor = (ed: Ed, monaco: Monaco) => {
-    ed.onDidLayoutChange((l) => setEditorWidth(l.contentWidth))
+  const hookEditor = (ed: Ed, monaco: Monaco, side: Side) => {
+    const T = monaco.editor.MouseTargetType
     ed.onMouseDown((e) => {
-      if (e.target.type === monaco.editor.MouseTargetType.CONTENT_VIEW_ZONE || e.target.type === monaco.editor.MouseTargetType.GUTTER_VIEW_ZONE) {
-        const fn = zoneClicks.current.get((e.target as M.editor.IMouseTargetViewZone).detail.viewZoneId)
-        if (fn) { e.event.preventDefault(); fn(e.event.browserEvent) }
-        return
-      }
-      if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
+      if (side === 'mod' && e.target.type === T.GUTTER_GLYPH_MARGIN && e.target.position) {
         chunkClick.current(e.target.position.lineNumber)
         return
       }
-      if (e.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS && e.target.position) {
-        setComposer({ line: e.target.position.lineNumber, body: '', visibility: lastVisibility() })
+      if (e.target.type === T.GUTTER_LINE_NUMBERS && e.target.position) {
+        const l = e.target.position.lineNumber
+        draft.current(side, { startLineNumber: l, startColumn: 1, endLineNumber: l, endColumn: 1 })
       }
     })
+    ed.onMouseUp((e) => {
+      if (e.target.type === T.CONTENT_TEXT && e.target.position && ed.getSelection()?.isEmpty())
+        cmtClick.current(side, e.target.position.lineNumber, e.target.position.column)
+    })
+    // "Comment" floats under a selection
+    const node = document.createElement('button')
+    node.className = 'btn primary cmt-pop'
+    node.textContent = 'Comment'
+    node.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); const s = ed.getSelection(); if (s) draft.current(side, s) } // before Monaco clears the selection
+    let at: M.IPosition | null = null
+    const widget: M.editor.IContentWidget = {
+      getId: () => `cmt-pop-${side}`, getDomNode: () => node,
+      getPosition: () => at && { position: at, preference: [monaco.editor.ContentWidgetPositionPreference.BELOW, monaco.editor.ContentWidgetPositionPreference.ABOVE] },
+    }
+    ed.addContentWidget(widget)
+    ed.onDidChangeCursorSelection((e) => {
+      at = e.selection.isEmpty() || paneRefs.current[side] === undefined ? null : e.selection.getEndPosition()
+      ed.layoutContentWidget(widget)
+    })
+  }
+
+  draft.current = (side, s) => {
+    const ed = side === 'orig' ? origRef.current : modRef.current
+    const ref = paneRefs.current[side]
+    if (!ed || !d) return
+    if (ref === undefined) {
+      useStore.getState().toast('This side shows one of your reviews, which is not a commit: comment on a commit or the head instead', 'info')
+      return
+    }
+    // a drag down to the start of the next line selects whole lines: that next line isn't part of it
+    const end = s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber
+    const max = ed.getModel()?.getLineMaxColumn(end) ?? 1
+    const endCol = end < s.endLineNumber ? max : s.endColumn
+    const whole = s.startColumn === 1 && (endCol === max || (s.startLineNumber === s.endLineNumber && s.startColumn === s.endColumn))
+    setComposer({ side, line: s.startLineNumber, end_line: end, start_col: whole ? null : s.startColumn, end_col: whole ? null : endCol,
+      ref, body: '', visibility: ref === null ? lastVisibility() : 'private' })
+    requestAnimationFrame(() => ed.setPosition({ lineNumber: s.startLineNumber, column: s.startColumn })) // hides "Comment"
+  }
+
+  cmtClick.current = (side, line, col) => {
+    const ed = side === 'orig' ? origRef.current : modRef.current
+    if (!ed) return
+    const hits = shown.filter((x) => x.side === side && x.c.line && inRange(rangeOf(ed, x.c), line, col)).map((x) => x.c.id)
+    if (!hits.length) return
+    const show = !hits.every((id) => open.has(id))
+    setOpen((o) => { const n = new Set(o); hits.forEach((id) => (show ? n.add(id) : n.delete(id))); return n })
   }
 
   chunkClick.current = (line) => {
@@ -304,11 +371,12 @@ export function DiffPanel() {
     }
     diffCommands.reviewFile = () => { if (active && atHead && d?.status !== 'reviewed') review([active]) }
     diffCommands.comment = () => {
-      const pos = modRef.current?.getPosition()
-      const n = modRef.current?.getModel()?.getLineCount() ?? 1
+      const side: Side = origRef.current?.hasTextFocus() ? 'orig' : 'mod'
+      const s = (side === 'orig' ? origRef.current : modRef.current)?.getSelection()
+      if (!s) return
       // Monaco reports line 1 when nothing was clicked: use the current chunk instead
-      const line = pos && (pos.lineNumber > 1 || !changes[cur]) ? pos.lineNumber : changes[cur] ? glyphLine(changes[cur], n) : null
-      setComposer({ line, body: '', visibility: lastVisibility() })
+      const l = s.isEmpty() && s.startLineNumber === 1 && changes[cur] ? glyphLine(changes[cur], modRef.current?.getModel()?.getLineCount() ?? 1) : 0
+      draft.current(side, l ? { startLineNumber: l, startColumn: 1, endLineNumber: l, endColumn: 1 } : s)
     }
     diffCommands.resetRange = () => d && setRange(d.default)
   })
@@ -339,12 +407,47 @@ export function DiffPanel() {
   const lang = monacoLang(active)
   const saveComment = async () => {
     if (!composer || !sid || !composer.body.trim()) return
-    try { localStorage.setItem('commentVisibility', composer.visibility) } catch { /* ignore */ }
-    if (composer.id) await run(api.editComment(sid, composer.id, { body: composer.body, visibility: composer.visibility }))
-    else await run(api.addComment(sid, { path: active, line: composer.line, body: composer.body, visibility: composer.visibility }))
+    const { side: _, id, ...c } = composer
+    if (c.ref === null) try { localStorage.setItem('commentVisibility', c.visibility) } catch { /* ignore */ }
+    const r = id ? await run(api.editComment(sid, id, { body: c.body, visibility: c.visibility })) : await run(api.addComment(sid, { ...c, path: active }))
+    if (r === undefined) return // failed: keep what was typed
+    if (r && typeof r === 'object' && 'id' in r) setOpen((o) => new Set(o).add(r.id as number))
     setComposer(null)
     loadComments()
   }
+  const deleteComment = async (id: number) => {
+    if ((await run(api.deleteComment(sid!, id))) === undefined) return
+    if (composer?.id === id) setComposer(null)
+    loadComments()
+  }
+  // under each commented range: its open comments, and the composer where it was opened
+  const zones = new Map<string, { side: Side; after: number; items: ReactNode[] }>()
+  const zoneAt = (side: Side, after: number) => {
+    const k = `${side}:${after}`
+    if (!zones.has(k)) zones.set(k, { side, after, items: [] })
+    return zones.get(k)!.items
+  }
+  // scroll a new composer into view: it opens under the selection, which may be at the bottom of the editor
+  const revealZone = (side: Side, line: number) => {
+    const ed = side === 'orig' ? origRef.current : modRef.current
+    if (!ed) return
+    const bottom = line < (ed.getModel()?.getLineCount() ?? 0) ? ed.getTopForLineNumber(line + 1) : ed.getScrollHeight()
+    const h = ed.getLayoutInfo().height
+    if (bottom > ed.getScrollTop() + h) ed.setScrollTop(bottom - h)
+  }
+  const composerEl = composer && (
+    <InlineComposer key="composer" draft={composer} read={read} github={isPr && composer.ref === null} onChange={setComposer}
+      onShown={() => revealZone(composer.side, composer.end_line ?? composer.line ?? 0)}
+      onSave={saveComment} onCancel={() => setComposer(null)} onDelete={composer.id ? () => deleteComment(composer.id!) : undefined} />
+  )
+  for (const { c, side } of shown) {
+    if (!c.line || open.has(c.id) || composer?.id === c.id)
+      zoneAt(side, c.end_line ?? c.line ?? 0).push(composer?.id === c.id ? composerEl : (
+        <CommentCard key={c.id} c={c} onEdit={() => setComposer({ side, ...c })} onDelete={() => deleteComment(c.id)}
+          onHide={c.line ? () => setOpen((o) => { const n = new Set(o); n.delete(c.id); return n }) : undefined} />
+      ))
+  }
+  if (composer && !composer.id) zoneAt(composer.side, composer.end_line ?? composer.line ?? 0).push(composerEl)
 
   return (
     <div className="diff-panel">
@@ -375,7 +478,7 @@ export function DiffPanel() {
           </div>
         )}
         <button className={`btn ghost toggle${wrap ? ' on' : ''}`} aria-pressed={wrap} title="Toggle word wrap (⌥Z)" onClick={() => toggleWrap()}>Wrap</button>
-        <button className="btn ghost" title="Add a comment at the cursor (⌥C) — or click a line number" onClick={() => diffCommands.comment?.()}><Icon name="comment" size={14} /><span className="lbl">{read ? 'Note' : 'Comment'}</span></button>
+        <button className="btn ghost" title="Comment on the selection or the cursor's line (⌥C) — or select code, or click a line number" onClick={() => diffCommands.comment?.()}><Icon name="comment" size={14} /><span className="lbl">{read ? 'Note' : 'Comment'}</span></button>
         {d.has_revs && <button className="btn ghost" title="Undo the latest review of this file" onClick={() => unreview([active])}><Icon name="undo" size={14} /><span className="lbl">Undo</span></button>}
         <button className="btn primary" disabled={!atHead || status === 'reviewed'}
           title={!atHead ? 'Move the right handle to head to review' : status === 'reviewed' ? 'Already reviewed' : `${read ? 'Mark read' : 'Mark reviewed'} (⌘↵)`}
@@ -389,32 +492,6 @@ export function DiffPanel() {
           {!reviewMode && <span className="browse-note">Browsing history — chunk review is available in the default range</span>}
         </div>
       ) : null}
-      {composer && (
-        <div className="composer">
-          <div className="composer-head">
-            {composer.id ? 'Edit comment' : 'New comment'} {composer.line ? `· line ${composer.line}` : '· file note'}
-            {!atHead && composer.line && <span className="warn"> · lines refer to the head version</span>}
-          </div>
-          <textarea autoFocus rows={3} value={composer.body} placeholder={read ? 'A note in the margin…' : 'Leave a comment…'}
-            onChange={(e) => setComposer({ ...composer, body: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); saveComment() }
-              if (e.key === 'Escape') { e.stopPropagation(); setComposer(null) }
-            }} />
-          <div className="composer-foot">
-            {isPr && (
-              <div className="seg" role="group" aria-label="Visibility">
-                <button className={composer.visibility === 'private' ? 'on' : ''} onClick={() => setComposer({ ...composer, visibility: 'private' })}>Private</button>
-                <button className={composer.visibility === 'github' ? 'on' : ''} onClick={() => setComposer({ ...composer, visibility: 'github' })}>GitHub</button>
-              </div>
-            )}
-            <span className="spacer" />
-            {composer.id && <button className="btn danger-ghost" onClick={async () => { await run(api.deleteComment(sid!, composer.id!)); setComposer(null); loadComments() }}><Icon name="trash" size={14} />Delete</button>}
-            <button className="btn ghost" onClick={() => setComposer(null)}>Cancel</button>
-            <button className="btn primary" disabled={!composer.body.trim()} onClick={saveComment}>{isPr && composer.visibility === 'github' ? 'Save draft' : 'Save'} <kbd>⌘↵</kbd></button>
-          </div>
-        </div>
-      )}
       <div className="editor-wrap">
         {!ready && !d.binary && <div className="editor-cover">Computing diff…</div>}
         {d.binary ? (
@@ -426,6 +503,9 @@ export function DiffPanel() {
           <DiffEditor key={`d:${d.path}:${range[0]}:${range[1]}`} /* a new range = fresh models, so Monaco re-folds */ original={original} modified={modified} language={lang}
             theme={theme === 'light' ? 'cr-light' : 'cr-dark'} onMount={onDiffMount} options={diffOpts} />
         )}
+        {eds && ready && [...zones].map(([k, z]) => eds[z.side] && (
+          <LineZone key={k} ed={eds[z.side]!} after={z.after}><div className="cmt-zone">{z.items}</div></LineZone>
+        ))}
       </div>
       <DepsBar path={active} />
       {reviewMode && !plain && changes.length > 0 && (
@@ -446,6 +526,54 @@ export function DiffPanel() {
     set({ sideBySide: v })
     try { localStorage.setItem('sideBySide', v ? '1' : '0') } catch { /* ignore */ }
   }
+}
+
+/** A comment shown under its code, with edit / delete. */
+function CommentCard({ c, onEdit, onDelete, onHide }: { c: Comment; onEdit: () => void; onDelete: () => void; onHide?: () => void }) {
+  const end = c.end_line ?? c.line
+  const where = !c.line ? 'File' : `L${c.line}${end !== c.line ? `–${end}` : ''}`
+  return (
+    <div className="comment-card">
+      <div className="comment-meta">
+        <span className={`badge ${c.visibility}${c.state === 'published' ? ' published' : ''}`}>{c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'}</span>
+        <span>{where} · {ago(c.created_at)}</span>
+        <span className="spacer" />
+        {c.state !== 'published' && <button className="icon-btn tiny" title="Edit" aria-label="Edit comment" onClick={onEdit}><Icon name="pencil" size={12} /></button>}
+        <button className="icon-btn tiny" title="Delete" aria-label="Delete comment" onClick={onDelete}><Icon name="trash" size={12} /></button>
+        {onHide && <button className="icon-btn tiny" title="Hide (click the highlighted code to show it again)" aria-label="Hide comment" onClick={onHide}><Icon name="close" size={12} /></button>}
+      </div>
+      <div className="comment-body">{c.body}</div>
+    </div>
+  )
+}
+
+function InlineComposer({ draft, read, github, onChange, onShown, onSave, onCancel, onDelete }: {
+  draft: Draft; read: boolean; github: boolean; onChange: (d: Draft) => void; onShown: () => void; onSave: () => void; onCancel: () => void; onDelete?: () => void
+}) {
+  const ta = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { ta.current?.focus(); onShown() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once on the page (autoFocus runs before LineZone puts it there)
+  return (
+    <div className="composer inline">
+      <textarea ref={ta} rows={3} value={draft.body} placeholder={read ? 'A note in the margin…' : 'Leave a comment…'} aria-label="Comment"
+        onChange={(e) => onChange({ ...draft, body: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); onSave() }
+          if (e.key === 'Escape') { e.stopPropagation(); onCancel() }
+        }} />
+      <div className="composer-foot">
+        {github && (
+          <div className="seg" role="group" aria-label="Visibility">
+            <button className={draft.visibility === 'private' ? 'on' : ''} onClick={() => onChange({ ...draft, visibility: 'private' })}>Private</button>
+            <button className={draft.visibility === 'github' ? 'on' : ''} onClick={() => onChange({ ...draft, visibility: 'github' })}>GitHub</button>
+          </div>
+        )}
+        <span className="spacer" />
+        {onDelete && <button className="btn danger-ghost" onClick={onDelete}><Icon name="trash" size={14} />Delete</button>}
+        <button className="btn ghost" onClick={onCancel}>Cancel</button>
+        <button className="btn primary" disabled={!draft.body.trim()} onClick={onSave}>{github && draft.visibility === 'github' ? 'Save draft' : 'Save'} <kbd>⌘↵</kbd></button>
+      </div>
+    </div>
+  )
 }
 
 const CHANGE_TAG: Record<string, string> = { A: 'new file', D: 'deleted', R: 'renamed', M: 'modified' }
@@ -473,8 +601,8 @@ function DepsBar({ path }: { path: string }) {
   )
 }
 
-function lastVisibility() {
-  try { return useStore.getState().st?.session.pr ? localStorage.getItem('commentVisibility') || 'private' : 'private' } catch { return 'private' }
+function lastVisibility(): Comment['visibility'] {
+  try { return useStore.getState().st?.session.pr && localStorage.getItem('commentVisibility') === 'github' ? 'github' : 'private' } catch { return 'private' }
 }
 
 function EmptyDiff() {

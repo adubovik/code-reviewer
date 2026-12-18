@@ -45,7 +45,7 @@ export function monacoLang(path: string): string {
 export function typing(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   if (!t) return false
-  if (t.closest('.monaco-editor')) return false // all editors are read-only
+  if (t.closest('.monaco-editor') && !t.closest('.line-zone')) return false // editors are read-only; our zones in them aren't
   return t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
 }
 

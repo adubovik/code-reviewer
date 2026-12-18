@@ -136,7 +136,7 @@ export function CommentsDrawer() {
           <div key={path} className="dfile">
             <div className="dpath" title={path}>{'\u200E'}{path}{'\u200E'}</div>
             {cs.map((c) => (
-              <button key={c.id} className="dcard" onClick={() => { setActive(path, true); if (c.line) set({ jumpTo: { path, line: c.line } }) }}>
+              <button key={c.id} className="dcard" onClick={() => { setActive(path, true); if (c.line) set({ jumpTo: { path, line: c.line, id: c.id } }) }}>
                 <div className="comment-meta">
                   {c.line ? `L${c.line}${c.end_line && c.end_line !== c.line ? `–${c.end_line}` : ''}` : 'file'}{c.ref ? ` @ ${c.ref.slice(0, 8)}` : ''} · <span className={`badge ${c.visibility}${c.state === 'published' ? ' published' : ''}`}>
                     {c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'}</span> · {ago(c.created_at)}
@@ -171,7 +171,7 @@ export function CommentsDrawer() {
 const HELP: [string, string[], [string, string][]][] = [
   ['Navigate', ['open', 'commands', 'nextFile', 'prevFile', 'nextHunk', 'prevHunk', 'sessions'], []],
   ['Review', ['reviewFile', 'reviewHunk', 'undo', 'quickwins', 'comment', 'comments'],
-    [['Review a chunk', 'click ○ in the gutter'], ['Comment on a line', 'click its line number']]],
+    [['Review a chunk', 'click ○ in the gutter'], ['Comment on code', 'select it, or click a line number'], ['Show a comment', 'click its highlighted code']]],
   ['Diff', ['inline', 'wrap', 'range'], []],
   ['Graph & filters', ['view', 'attention', 'reviewed', 'catMain', 'catTest', 'catDocs', 'catOther', 'reflow', 'fit', 'focus'],
     [['Pan', 'drag or scroll'], ['Select several files', '⌘-drag, or ⌘/⇧-click'],

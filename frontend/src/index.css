@@ -263,12 +263,17 @@ textarea { width: 100%; resize: vertical; }
 .cr-reviewed-text { opacity: .45; }
 .monaco-editor .cldr.insert-sign, .monaco-editor .cldr.delete-sign { justify-content: center; } /* Monaco lays the sign out as a flex box */
 .monaco-editor .view-zones { pointer-events: auto; }
-.comment-zone { padding: 4px 8px 4px 40px; font-family: var(--font-ui); }
-.comment-card { background: var(--bg-raised); border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: var(--r-2); padding: 4px 8px; margin-bottom: 4px; cursor: pointer; max-width: min(720px, 100%); }
-.comment-meta { font-size: 11px; color: var(--fg-3); }
+.cr-cmt { background: color-mix(in srgb, var(--accent) 14%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.cr-cmt.open { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.cr-cmt-text { cursor: pointer; }
+.line-zone { position: absolute; }
+.cmt-zone { padding: 4px 12px 6px; font-family: var(--font-ui); display: grid; gap: 4px; }
+.comment-card { background: var(--bg-raised); border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: var(--r-2); padding: 4px 8px; max-width: min(720px, 100%); }
+.comment-meta { font-size: 11px; color: var(--fg-3); display: flex; align-items: center; gap: 6px; }
+.composer.inline { border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: var(--r-2); max-width: min(720px, 100%); }
+.cmt-pop { height: 24px; padding: 0 8px; font-size: 12px; margin-top: 2px; box-shadow: var(--shadow); white-space: nowrap; }
 .comment-body { white-space: pre-wrap; color: var(--fg-1); font-size: 13px; }
 .composer { flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--bg-raised); padding: 8px 12px; display: grid; gap: 6px; }
-.composer-head { font-size: 12px; color: var(--fg-2); }
 .composer-foot { display: flex; align-items: center; gap: 8px; }
 
 /* timeline */
