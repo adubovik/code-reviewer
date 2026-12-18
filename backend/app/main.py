@@ -178,6 +178,10 @@ def quickwins(sid: int):
 class CommentIn(BaseModel):
     path: str
     line: int | None = None
+    end_line: int | None = None
+    start_col: int | None = None
+    end_col: int | None = None
+    ref: str | None = None
     body: str
     visibility: str = "private"
 
@@ -197,9 +201,10 @@ def comments(sid: int):
 def add_comment(sid: int, body: CommentIn):
     ctx = service.resolve(service.get_session(sid))
     with db() as c:
-        cid = c.execute("INSERT INTO comment(session_id, path, line, body, visibility, state, head_sha, created_at) "
-                        "VALUES (?,?,?,?,?,?,?,?)", (sid, body.path, body.line, body.body, body.visibility, "draft",
-                                                     ctx[0], now())).lastrowid
+        cid = c.execute("INSERT INTO comment(session_id, path, line, end_line, start_col, end_col, ref, body, visibility, "
+                        "state, head_sha, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (sid, body.path, body.line, body.end_line, body.start_col, body.end_col, body.ref, body.body,
+                         body.visibility, "draft", ctx[0], now())).lastrowid
     return {"id": cid}
 
 
@@ -233,7 +238,9 @@ def publish(sid: int, body: Publish):
     with db() as c:
         drafts = c.execute("SELECT * FROM comment WHERE session_id=? AND visibility='github' AND state='draft'",
                            (sid,)).fetchall()
-    inline = [{"path": d["path"], "line": d["line"], "side": "RIGHT", "body": d["body"]} for d in drafts if d["line"]]
+    inline = [{"path": d["path"], "line": d["end_line"] or d["line"], "side": "RIGHT", "body": d["body"],
+               **({"start_line": d["line"], "start_side": "RIGHT"} if (d["end_line"] or 0) > d["line"] else {})}
+              for d in drafts if d["line"]]
     notes = "\n\n".join(f"**{d['path']}**: {d['body']}" for d in drafts if not d["line"])
     payload = {"commit_id": head, "event": body.event, "body": "\n\n".join(x for x in (body.body, notes) if x),
                "comments": inline}

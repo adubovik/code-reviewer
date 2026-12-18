@@ -4,7 +4,7 @@ import { Delta } from './Graph'
 import { Icon } from './icons'
 import { COMMANDS } from './keys'
 import { reveal, useStore, visibleFiles } from './store'
-import { GLYPH, ago, fuzzy, matchPath, plural, splitPath } from './util'
+import { GLYPH, ago, formatForLlm, fuzzy, matchPath, plural, splitPath } from './util'
 
 function Highlight({ text, idx }: { text: string; idx: Set<number> }) {
   return <>{[...text].map((ch, i) => (idx.has(i) ? <b key={i} className="hl">{ch}</b> : ch))}</>
@@ -124,6 +124,10 @@ export function CommentsDrawer() {
         <b>{read ? 'Notes' : 'Comments'}</b>
         <span className="muted">{plural(comments.length, read ? 'note' : 'comment')}{isPr && drafts.length ? ` · ${plural(drafts.length, 'draft')}` : ''}</span>
         <span className="spacer" />
+        <button className="btn ghost small" disabled={!comments.length} title="Copy every comment, with its file and lines, as one prompt for an LLM"
+          onClick={async () => { await navigator.clipboard.writeText(formatForLlm(comments, st!.head)); toast(`Copied ${plural(comments.length, read ? 'note' : 'comment')} for an LLM`, 'info') }}>
+          <Icon name="copy" size={12} />Copy for LLM
+        </button>
         <button className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={() => set({ drawer: false })}><Icon name="close" /></button>
       </div>
       <div className="drawer-body">
@@ -134,7 +138,7 @@ export function CommentsDrawer() {
             {cs.map((c) => (
               <button key={c.id} className="dcard" onClick={() => { setActive(path, true); if (c.line) set({ jumpTo: { path, line: c.line } }) }}>
                 <div className="comment-meta">
-                  {c.line ? `L${c.line}` : 'file'} · <span className={`badge ${c.visibility}${c.state === 'published' ? ' published' : ''}`}>
+                  {c.line ? `L${c.line}${c.end_line && c.end_line !== c.line ? `–${c.end_line}` : ''}` : 'file'}{c.ref ? ` @ ${c.ref.slice(0, 8)}` : ''} · <span className={`badge ${c.visibility}${c.state === 'published' ? ' published' : ''}`}>
                     {c.state === 'published' ? 'Published' : c.visibility === 'github' ? 'GitHub draft' : 'Private'}</span> · {ago(c.created_at)}
                 </div>
                 <div className="comment-body">{c.body}</div>

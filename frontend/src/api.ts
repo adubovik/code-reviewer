@@ -90,7 +90,11 @@ export interface QuickWinGroup { kind: 'rename' | 'comments' | 'imports' | 'whit
 export interface Comment {
   id: number
   path: string
-  line: number | null
+  line: number | null        // first line, 1-based; null = file-level note
+  end_line: number | null    // last line; null = `line`
+  start_col: number | null   // where the range starts on `line` / ends on `end_line`; null = whole lines
+  end_col: number | null
+  ref: string | null         // commit the lines are from; null = head
   body: string
   visibility: 'private' | 'github'
   state: 'draft' | 'published'
@@ -143,7 +147,7 @@ export const api = {
   restore: (id: number, items: Snapshot[]) => req('POST', `${s(id)}/restore`, { items }),
   quickwins: (id: number) => req<QuickWinGroup[]>('GET', `${s(id)}/quickwins`),
   comments: (id: number) => req<Comment[]>('GET', `${s(id)}/comments`),
-  addComment: (id: number, c: { path: string; line: number | null; body: string; visibility: string }) =>
+  addComment: (id: number, c: { path: string; line: number | null; body: string; visibility: string } & Partial<Pick<Comment, 'end_line' | 'start_col' | 'end_col' | 'ref'>>) =>
     req<{ id: number }>('POST', `${s(id)}/comments`, c),
   editComment: (id: number, cid: number, c: { body?: string; visibility?: string }) =>
     req('PATCH', `${s(id)}/comments/${cid}`, c),

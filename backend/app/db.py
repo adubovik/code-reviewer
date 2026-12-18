@@ -34,7 +34,11 @@ CREATE TABLE IF NOT EXISTS comment (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
   path TEXT NOT NULL,
-  line INTEGER,                    -- 1-based line in head content; NULL = file-level note
+  line INTEGER,                    -- 1-based first line in head content (or in `ref`'s); NULL = file-level note
+  end_line INTEGER,                -- last line; NULL = `line`
+  start_col INTEGER,               -- 1-based columns where the range starts on `line` and ends on `end_line`;
+  end_col INTEGER,                 --   NULL = whole lines
+  ref TEXT,                        -- commit the lines are from; NULL = head
   body TEXT NOT NULL,
   visibility TEXT NOT NULL,        -- private | github
   state TEXT NOT NULL,             -- draft | published
@@ -62,6 +66,11 @@ def init():
     with db() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        for col in ("end_line INTEGER", "start_col INTEGER", "end_col INTEGER", "ref TEXT"):  # older databases
+            try:
+                c.execute(f"ALTER TABLE comment ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass  # already there
 
 
 def now() -> float:

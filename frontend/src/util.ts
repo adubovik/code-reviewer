@@ -1,4 +1,4 @@
-import type { Status } from './api'
+import type { Comment, Point, Status } from './api'
 
 export const GLYPH: Record<Status, string> = { pending: '○', partial: '◐', reviewed: '✓', invalidated: '↻' }
 
@@ -74,3 +74,21 @@ export function matchPath(q: string, path: string): { idx: number[]; score: numb
   const f = fuzzy(ql, path)
   return f && { idx: f, score: 5e4 + f[f.length - 1] - f[0] }
 }
+
+/** The commit to cite for lines of the version at `p`: null for the PR head's content, a sha for any other commit,
+ *  undefined for a review snapshot (content of your own making, not in git, so its lines can't be commented on). */
+export const versionRef = (p: Point, headHash: string): string | null | undefined =>
+  p.hash === headHash ? null : p.sha ?? undefined
+
+type Cited = Pick<Comment, 'path' | 'line' | 'end_line' | 'ref' | 'head_sha' | 'body'>
+
+/** "path:12-18 @ <sha>". A head comment cites the head it was left on once newer commits moved its lines. */
+export function commentSource(c: Cited, head: string): string {
+  const ref = c.ref ?? (c.head_sha !== head ? c.head_sha : null)
+  const lines = c.line ? `:${c.line}${c.end_line && c.end_line !== c.line ? `-${c.end_line}` : ''}` : ''
+  return `${c.path}${lines}${ref ? ` @ ${ref}` : ''}`
+}
+
+/** All comments as one prompt for an LLM. */
+export const formatForLlm = (cs: Cited[], head: string) =>
+  cs.map((c, i) => `Comment #${i + 1}:\n${commentSource(c, head)}\n${c.body.trim()}`).join('\n\n')

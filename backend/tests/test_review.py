@@ -74,6 +74,11 @@ assert next(f for f in service.state(sid)["files"] if f["path"] == "app/users.py
 service.unreview_files(sid, ["app/users.py"])
 assert next(f for f in service.state(sid)["files"] if f["path"] == "app/users.py")["status"] == "invalidated"
 
+# a comment keeps its range and the commit its lines are from
+main.add_comment(sid, main.CommentIn(path="app/b.py", line=2, end_line=4, start_col=5, end_col=9, ref="abc123", body="why?"))
+c = main.comments(sid)[-1]
+assert (c["line"], c["end_line"], c["start_col"], c["end_col"], c["ref"]) == (2, 4, 5, 9, "abc123"), c
+
 # a pure deletion the client placed one line off still finds the server's hunk; a far one doesn't
 assert service.match_hunks([[5, 7, 4, 4]], [(5, 7, 3, 3)]) == [(5, 7, 3, 3)]
 assert service.match_hunks([[5, 7, 9, 9]], [(5, 7, 3, 3)]) == []
